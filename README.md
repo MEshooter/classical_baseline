@@ -4,7 +4,7 @@ English | [简体中文](README_zh.md)
 
 Classical image-processing baseline for the undergraduate thesis *Image-Based Automatic Particle Size Measurement and Statistical Analysis for Micron-Scale Particles*.
 
-The current stage implements an interpretable **SEM-only Minimum Viable Product (MVP)** on `Ruhle2021_BAM_TiO2_Agglomerates` (`../dataset/01_Particle_SEM/Ruhle2021_BAM_TiO2_Agglomerates/`).
+The current stage implements an interpretable **SEM-only Minimum Viable Product (MVP)** on `Ruhle2021_BAM_TiO2_Agglomerates` (`data/Ruhle2021_BAM_TiO2_Agglomerates/`).
 
 ## Pipeline
 
@@ -12,15 +12,15 @@ The current stage implements an interpretable **SEM-only Minimum Viable Product 
 2. **Preprocess**: Background flattening (Top-Hat / Gaussian subtraction) + edge-preserving denoising (Median / Bilateral).
 3. **Segment**: Otsu thresholding baseline, compared with adaptive thresholding and Canny edge segmentation.
 4. **Separate**: Hole filling, small-artifact removal, and EDT + marker-controlled watershed.
-5. **Measure & Validate**: Compute area, perimeter, ECD, Feret diameter, and circularity; evaluate against 4-connected ground-truth masks and cross-check with Fiji.
+5. **Measure & Validate**: Compute area, perimeter, ECD, Feret diameter, circularity, and aspect ratio; evaluate against 4-connected ground-truth masks and cross-check with Fiji.
 
 ## Dependencies
 
-- Python (`opencv-python`, `numpy`, `pillow`, `pandas`, `matplotlib`, `scikit-image`, `scipy`)
+- Python (`requirements.txt`: `numpy`, `scipy`, `scikit-image`, `opencv-python`, `pillow`, `pandas`, `matplotlib`, `tifffile`)
 - Reference tool: Fiji (`../Fiji/fiji-windows-x64.exe`)
 
 ```powershell
-pip install scikit-image scipy
+pip install -r requirements.txt
 ```
 
 ## Documentation & Macros

@@ -28,22 +28,26 @@
 e:\ParticleRecog\classical_baseline\
 ├── README.md                        # 简洁英文 README
 ├── README_zh.md                     # 简洁中文 README
-├── .gitignore                       # Git 忽略规则（outputs/ 等运行产物）
+├── requirements.txt                 # Python 依赖清单
+├── .gitignore                       # Git 忽略规则（data/、outputs/ 等）
+├── data/                            # 工作数据副本（不纳入 Git 追踪）
 ├── doc/
 │   ├── mvp_workflow_and_tutorials.md # 本文档（MVP 流程与教程文献指南）
 │   └── full_workflow_reference.md    # 完整版双模态技术方案（备用参考）
+├── fiji_macros/
+│   ├── bam_tio2_sem.ijm             # TiO2 SEM 参考批处理宏
+│   └── decost_synthetic_powder.ijm  # DeCost 合成粉末参考宏
 ├── step1_preprocess.py              # 读图、裁切 [0:704, :]、物理标定、背景校正与去噪
 ├── step2_segment_watershed.py       # 阈值/边缘分割、孔洞填充、去噪点、距离变换分水岭
-├── step3_measure_stats.py           # 计算 5 项几何指标、导出 CSV、绘制叠加图与直方图
+├── step3_measure_stats.py           # 计算几何指标、导出 CSV、绘制叠加图与直方图
 ├── step4_evaluate.py                # 对比 4-连通手工真值（计数误差、IoU/F1、D50 误差）
 ├── run_mvp.py                       # 一键串联（支持 --single 单图调试 与 --all 跑完 40 张）
-├── fiji_check.ijm                   # 可选：Fiji 独立参考宏（抽查 3-5 张图核对数值）
 └── outputs/                         # 运行产物（中间图、overlay、CSV 表格）
 ```
 
-> **环境准备提示**：当前环境已安装 `numpy`、`Pillow`、`opencv-python`、`pandas`、`matplotlib`，动手写代码前请先补装 `scikit-image` 与 `scipy`：
+> **环境准备提示**：依赖已统一整理在 `requirements.txt` 中，动手写代码前请先执行：
 > ```powershell
-> pip install scikit-image scipy
+> pip install -r requirements.txt
 > ```
 
 ---
