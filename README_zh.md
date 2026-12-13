@@ -23,7 +23,8 @@
 pip install scikit-image scipy
 ```
 
-## 文档索引
+## 文档与 Fiji 宏
 
 - [SEM-Only MVP 工作流程与新手教程文献指南](doc/mvp_workflow_and_tutorials.md)
 - [完整版双模态工作流程参考归档](doc/full_workflow_reference.md)
+- Fiji 参考宏：[`bam_tio2_sem.ijm`](fiji_macros/bam_tio2_sem.ijm)（TiO₂ SEM）、[`decost_synthetic_powder.ijm`](fiji_macros/decost_synthetic_powder.ijm)（DeCost 合成粉末）

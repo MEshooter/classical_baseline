@@ -23,7 +23,8 @@ The current stage implements an interpretable **SEM-only Minimum Viable Product 
 pip install scikit-image scipy
 ```
 
-## Documentation
+## Documentation & Macros
 
 - [MVP Workflow & Beginner Tutorials (中文)](doc/mvp_workflow_and_tutorials.md)
 - [Full Bimodal Workflow Reference (中文)](doc/full_workflow_reference.md)
+- Fiji macros: [`bam_tio2_sem.ijm`](fiji_macros/bam_tio2_sem.ijm) (TiO₂ SEM), [`decost_synthetic_powder.ijm`](fiji_macros/decost_synthetic_powder.ijm) (DeCost synthetic)
