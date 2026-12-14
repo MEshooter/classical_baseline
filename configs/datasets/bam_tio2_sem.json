@@ -1,0 +1,56 @@
+{
+  "name": "bam_tio2_sem",
+  "description": "Ruhle2021 BAM TiO2 Agglomerates (SEM modality, 40 images)",
+  "root_dir": "data/Ruhle2021_BAM_TiO2_Agglomerates",
+  "images": {
+    "dir": "Electron Microscopy Images/SEM",
+    "extensions": [".tif", ".tiff"],
+    "recursive": false,
+    "expected_size": [1024, 768],
+    "raw_mode": "P",
+    "foreground_polarity": "bright"
+  },
+  "roi": {
+    "enabled": true,
+    "mode": "box",
+    "box": [0, 0, 1024, 704],
+    "note": "Trim bottom SEM info bar (rows 712-767) and align with 2Classes/4Classes masks (height 704)."
+  },
+  "calibration": {
+    "pixel_size_um": 0.007344,
+    "unit": "um",
+    "note": "1024 px = 7.520 um (Zeiss Tag 34118, 50.00 KX)."
+  },
+  "masks": [
+    {
+      "name": "manual_4connected",
+      "dir": "Electron Microscopy Image Masks/TiO2_Masks_Manual_4connected",
+      "extensions": [".tif"],
+      "suffix": "_m",
+      "connectivity": 4,
+      "apply_roi": true,
+      "mask_type": "binary_4connected",
+      "note": "Original 1024x768 mask; requires cropping to [0, 0, 1024, 704] and 4-connected parsing."
+    },
+    {
+      "name": "manual_2classes",
+      "dir": "Electron Microscopy Image Masks/TiO2_Masks_Manual_4connected_2Classes",
+      "extensions": [".tif"],
+      "suffix": "_cm",
+      "connectivity": 4,
+      "apply_roi": false,
+      "mask_type": "semantic_2classes",
+      "note": "Already 1024x704."
+    },
+    {
+      "name": "manual_4classes",
+      "dir": "Electron Microscopy Image Masks/TiO2_Masks_Manual_4connected_4Classes",
+      "extensions": [".tif"],
+      "suffix": "_cm",
+      "connectivity": 4,
+      "apply_roi": false,
+      "mask_type": "semantic_4classes",
+      "note": "Already 1024x704 RGB."
+    }
+  ]
+}
