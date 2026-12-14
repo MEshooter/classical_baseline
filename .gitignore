@@ -1,5 +1,7 @@
 data/
 outputs/
+doc/
+fiji_macros/
 __pycache__/
 *.py[cod]
 *$py.class
