@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import matplotlib
 
 matplotlib.use("Agg")
+import matplotlib.patheffects as pe
 import matplotlib.pyplot as plt
 import numpy as np
 from skimage import segmentation
@@ -82,3 +84,101 @@ def render_instance_overlay(
     out_u8[inner & ~split_lines] = palette[labels[inner & ~split_lines]]
     out_u8[split_lines] = 255
     return out_u8
+
+
+def save_size_distribution(
+    values: np.ndarray,
+    stats: dict[str, Any],
+    unit: str,
+    dst_path: str | Path,
+    title: str = "",
+) -> None:
+    """Save particle ECD histogram + cumulative distribution (CDF) with D10/D50/D90 markers."""
+    dst = Path(dst_path)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    fig, ax1 = plt.subplots(figsize=(8.2, 4.8), dpi=150)
+
+    if len(values) == 0:
+        ax1.text(0.5, 0.5, "No particles measured", ha="center", va="center")
+        ax1.axis("off")
+        fig.savefig(dst, bbox_inches="tight")
+        plt.close(fig)
+        return
+
+    bins = min(40, max(12, int(np.sqrt(len(values)))))
+    ax1.hist(values, bins=bins, color="#3b82f6", alpha=0.72, edgecolor="white", linewidth=0.6)
+    ax1.set_xlabel(f"Equivalent Circular Diameter ({unit})", fontsize=10)
+    ax1.set_ylabel("Particle Count", fontsize=10, color="#1d4ed8")
+    ax1.tick_params(axis="y", labelcolor="#1d4ed8")
+    ax1.grid(axis="y", linestyle=":", alpha=0.45)
+
+    ax2 = ax1.twinx()
+    sorted_vals = np.sort(values)
+    cdf = np.arange(1, len(sorted_vals) + 1) / len(sorted_vals) * 100.0
+    ax2.plot(sorted_vals, cdf, color="#dc2626", linewidth=1.8, label="Cumulative (%)")
+    ax2.set_ylabel("Cumulative Percentage (%)", fontsize=10, color="#dc2626")
+    ax2.set_ylim(0, 103)
+    ax2.tick_params(axis="y", labelcolor="#dc2626")
+
+    for key, ls, col in (("d10", "--", "#059669"), ("d50", "-.", "#b91c1c"), ("d90", "--", "#7c3aed")):
+        val = stats.get(key)
+        if val is not None:
+            ax1.axvline(val, color=col, linestyle=ls, linewidth=1.3, label=f"{key.upper()}={val:.1f}")
+
+    summary_txt = (
+        f"N = {stats['count']}\n"
+        f"Mean = {stats['mean']:.1f} ± {stats['std']:.1f} {unit}\n"
+        f"D10 / D50 / D90 = {stats['d10']:.1f} / {stats['d50']:.1f} / {stats['d90']:.1f} {unit}\n"
+        f"Span = {stats['span']:.3f} | CV = {stats['cv']:.3f}"
+    )
+    ax1.text(
+        0.98,
+        0.55,
+        summary_txt,
+        transform=ax1.transAxes,
+        ha="right",
+        va="center",
+        fontsize=8.5,
+        bbox={"boxstyle": "round,pad=0.4", "facecolor": "white", "alpha": 0.88, "edgecolor": "#cbd5e1"},
+    )
+    if title:
+        ax1.set_title(title, fontsize=11)
+    fig.tight_layout()
+    fig.savefig(dst, bbox_inches="tight")
+    plt.close(fig)
+
+
+def save_numbered_overlay(
+    gray: np.ndarray | None,
+    labels: np.ndarray,
+    rows: list[dict[str, Any]],
+    dst_path: str | Path,
+    title: str = "",
+) -> None:
+    """Save original-image overlay annotated with particle IDs at centroids."""
+    dst = Path(dst_path)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    vis = render_instance_overlay(gray, labels)
+    h, w = labels.shape
+    fig, ax = plt.subplots(figsize=(10.24, 7.04), dpi=120)
+    ax.imshow(vis)
+    stroke = [pe.withStroke(linewidth=1.8, foreground="black")]
+    for row in rows:
+        ax.text(
+            row["centroid_x"],
+            row["centroid_y"],
+            str(row["particle_id"]),
+            color="white",
+            fontsize=6.5,
+            ha="center",
+            va="center",
+            path_effects=stroke,
+        )
+    ax.set_xlim(0, w)
+    ax.set_ylim(h, 0)
+    ax.axis("off")
+    if title:
+        ax.set_title(title, fontsize=11)
+    fig.tight_layout()
+    fig.savefig(dst, bbox_inches="tight")
+    plt.close(fig)

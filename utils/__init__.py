@@ -19,7 +19,13 @@ from utils.image_io import (
     save_grayscale_png,
     save_label_png,
 )
-from utils.viz import render_instance_overlay, render_mask_overlay, save_grid
+from utils.viz import (
+    render_instance_overlay,
+    render_mask_overlay,
+    save_grid,
+    save_numbered_overlay,
+    save_size_distribution,
+)
 
 __all__ = [
     "BASE_DIR",
@@ -40,4 +46,6 @@ __all__ = [
     "render_instance_overlay",
     "render_mask_overlay",
     "save_grid",
+    "save_numbered_overlay",
+    "save_size_distribution",
 ]
