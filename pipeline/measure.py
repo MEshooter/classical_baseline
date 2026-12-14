@@ -163,19 +163,22 @@ def _format_image_summary(image_name: str, stats: dict[str, Any], ecd_col: str, 
 
 
 def run_measure(
-    config_path: str | Path,
+    config_path: str | Path | dict[str, Any],
     seg_method: str | None = None,
     sep_method: str | None = None,
     input_dir: str | Path | None = None,
     out_dir: str | Path | None = None,
-    save_numbered: bool = True,
+    save_numbered: bool | None = None,
+    save_per_image_csv: bool | None = None,
     limit: int | None = None,
     exclude_border: bool | None = None,
     min_area_px: float | None = None,
     min_solidity: float | None = None,
     min_circularity: float | None = None,
+    precomputed_labels: dict[str, np.ndarray] | None = None,
+    precomputed_grays: dict[str, np.ndarray] | None = None,
 ) -> dict[str, Any]:
-    """Measure all instance label maps, export per-image + summary CSV/JSON, and plot PSD & numbered overlays."""
+    """Measure all instance label maps, export summary CSV/JSON, and plot PSD & optional overlays."""
     meta = load_dataset_config(config_path)
     name = meta["name"]
     used_seg = str(seg_method or (meta.get("segment") or {}).get("method", "otsu"))
@@ -183,19 +186,29 @@ def run_measure(
     tag = f"{used_seg}__{used_sep}"
     pixel_size_um = meta.get("pixel_size_um")
     measure_cfg = meta.get("measure") or {}
+    out_cfg = meta["output"]
     use_exclude_border = bool(measure_cfg.get("exclude_border", False)) if exclude_border is None else bool(exclude_border)
     use_min_area = float(measure_cfg.get("min_area_px", 0.0)) if min_area_px is None else float(min_area_px)
     use_min_solidity = float(measure_cfg.get("min_solidity", 0.0)) if min_solidity is None else float(min_solidity)
     use_min_circularity = float(measure_cfg.get("min_circularity", 0.0)) if min_circularity is None else float(min_circularity)
+    use_numbered = bool(out_cfg["save_numbered"]) if save_numbered is None else bool(save_numbered)
+    use_per_csv = bool(out_cfg["save_per_image_csv"]) if save_per_image_csv is None else bool(save_per_image_csv)
 
-    src_dir = Path(input_dir).resolve() if input_dir is not None else stage_dir(name, "instances", tag, "labels")
-    files = require_images(src_dir, hint=f"Run 'python run.py configs/{name}.json --steps separate' first or pass --input.")
-    if limit is not None:
-        files = files[:limit]
+    if precomputed_labels is not None:
+        stems = sorted(precomputed_labels.keys())[:limit] if limit is not None else sorted(precomputed_labels.keys())
+        items: list[tuple[str, np.ndarray]] = [(s, precomputed_labels[s]) for s in stems]
+    else:
+        src_dir = Path(input_dir).resolve() if input_dir is not None else stage_dir(name, "instances", tag, "labels")
+        files = require_images(src_dir, hint=f"Run 'python run.py configs/{name}.json --steps separate' first or pass --input.")
+        if limit is not None:
+            files = files[:limit]
+        items = [(p.stem, load_label_png(p)) for p in files]
 
     out_root = Path(out_dir).resolve() if out_dir is not None else stage_dir(name, "measurements", tag)
+    out_root.mkdir(parents=True, exist_ok=True)
     particles_dir, numbered_dir = out_root / "particles", out_root / "numbered"
-    particles_dir.mkdir(parents=True, exist_ok=True)
+    if use_per_csv:
+        particles_dir.mkdir(parents=True, exist_ok=True)
 
     orig_map = build_stem_map(stage_dir(name, "roi", "images") if meta.get("roi") is not None else meta["images_dir"])
     pre_map = build_stem_map(stage_dir(name, "preprocessed", "images"))
@@ -207,9 +220,8 @@ def run_measure(
     numbered_saved = 0
     raw_count = 0
 
-    for src in files:
-        labels = load_label_png(src)
-        raw_rows = measure_labels(labels, src.stem, pixel_size_um=pixel_size_um, exclude_border=False)
+    for stem, labels in items:
+        raw_rows = measure_labels(labels, stem, pixel_size_um=pixel_size_um, exclude_border=False)
         raw_count += len(raw_rows)
         rows = filter_particles(
             raw_rows,
@@ -219,12 +231,15 @@ def run_measure(
             min_circularity=use_min_circularity,
         )
         all_rows.extend(rows)
-        pd.DataFrame(rows, columns=cols).to_csv(particles_dir / f"{src.stem}_particles.csv", index=False, encoding="utf-8-sig")
-        image_summaries.append(_format_image_summary(src.stem, summarize_group(rows, ecd_col, feret_col), ecd_col, feret_col))
+        if use_per_csv:
+            pd.DataFrame(rows, columns=cols).to_csv(particles_dir / f"{stem}_particles.csv", index=False, encoding="utf-8-sig")
+        image_summaries.append(_format_image_summary(stem, summarize_group(rows, ecd_col, feret_col), ecd_col, feret_col))
 
-        if save_numbered:
-            gray = load_matching_gray(src.stem, labels.shape, orig_map, pre_map)
-            save_numbered_overlay(gray, labels, rows, numbered_dir / f"{src.stem}_numbered.png")
+        if use_numbered:
+            gray = precomputed_grays.get(stem) if precomputed_grays is not None else None
+            if gray is None or gray.shape != labels.shape:
+                gray = load_matching_gray(stem, labels.shape, orig_map, pre_map)
+            save_numbered_overlay(gray, labels, rows, numbered_dir / f"{stem}_numbered.png")
             numbered_saved += 1
 
     pd.DataFrame(all_rows, columns=cols).to_csv(out_root / "all_particles.csv", index=False, encoding="utf-8-sig")
@@ -233,7 +248,7 @@ def run_measure(
     psd_stats = summarize_group(all_rows, ecd_col, feret_col)
     kept_count = psd_stats["count"]
     summary = {
-        "dataset": name, "tag": tag, "n_images": len(files),
+        "dataset": name, "tag": tag, "n_images": len(items),
         "pixel_size_um": pixel_size_um, "exclude_border": use_exclude_border,
         "size_unit": unit, "ecd_column": ecd_col, "raw_count": raw_count,
         "filter": {
@@ -253,9 +268,9 @@ def run_measure(
     save_size_distribution(all_ecd, psd_stats, unit, out_root / "size_distribution.png", title=f"{name} | {tag} (N={psd_stats['count']})")
 
     if psd_stats["span"] is not None:
-        print(f"[{name}] measured {psd_stats['count']} particles across {len(files)} images ({tag}) -> {out_root} (per_image_csvs={len(files)}, numbered={numbered_saved}, D50={psd_stats['d50']:.1f} {unit}, Span={psd_stats['span']:.3f})")
+        print(f"[{name}] measured {psd_stats['count']} particles across {len(items)} images ({tag}) -> {out_root} (per_image_csvs={len(items) if use_per_csv else 0}, numbered={numbered_saved}, D50={psd_stats['d50']:.1f} {unit}, Span={psd_stats['span']:.3f})")
     else:
-        print(f"[{name}] measured 0 particles across {len(files)} images -> {out_root}")
+        print(f"[{name}] measured 0 particles across {len(items)} images -> {out_root}")
     return summary
 
 
@@ -266,20 +281,21 @@ def main() -> int:
     parser.add_argument("--sep-method", default=None, help="Instance separation method name.")
     parser.add_argument("--input", type=Path, default=None, help="Override uint16 label directory.")
     parser.add_argument("--out", type=Path, default=None, help="Output directory (default: outputs/<name>/measurements/<seg>__<sep>).")
-    parser.add_argument("--no-numbered", action="store_true", help="Skip saving numbered particle overlays.")
+    parser.add_argument("--no-numbered", action="store_true", default=None, help="Skip saving numbered particle overlays.")
     parser.add_argument("--limit", type=int, default=None, help="Process at most N label maps.")
     parser.add_argument("--exclude-border", action="store_true", default=None, help="Exclude particles touching image border.")
     parser.add_argument("--min-area", type=float, default=None, help="Minimum particle area in pixels.")
     parser.add_argument("--min-solidity", type=float, default=None, help="Minimum solidity threshold (0-1).")
     parser.add_argument("--min-circularity", type=float, default=None, help="Minimum circularity threshold (0-1).")
     args = parser.parse_args()
+    save_numbered = False if args.no_numbered else None
     run_measure(
         args.config,
         seg_method=args.seg_method,
         sep_method=args.sep_method,
         input_dir=args.input,
         out_dir=args.out,
-        save_numbered=not args.no_numbered,
+        save_numbered=save_numbered,
         limit=args.limit,
         exclude_border=args.exclude_border,
         min_area_px=args.min_area,

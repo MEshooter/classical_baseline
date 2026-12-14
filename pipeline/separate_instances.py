@@ -110,13 +110,13 @@ def separate_mask(fg: np.ndarray, method: str = "watershed_edt", cfg: dict[str, 
 
 
 def run_separate_instances(
-    config_path: str | Path,
+    config_path: str | Path | dict[str, Any],
     seg_method: str | None = None,
     method: str | None = None,
     input_dir: str | Path | None = None,
     out_dir: str | Path | None = None,
-    no_overlay: bool = False,
-    preview: int = 3,
+    no_overlay: bool | None = None,
+    preview: int | None = None,
     limit: int | None = None,
 ) -> dict[str, Any]:
     """Separate binary masks into uint16 labels and native-resolution overlays."""
@@ -125,6 +125,9 @@ def run_separate_instances(
     used_seg = str(seg_method or (meta.get("segment") or {}).get("method", "otsu"))
     sep_cfg = meta.get("separate") or {}
     sep_method = str(method or sep_cfg.get("method", "watershed_edt"))
+    out_cfg = meta["output"]
+    use_overlay = (not no_overlay) if no_overlay is not None else bool(out_cfg["save_overlay"])
+    use_preview = int(out_cfg["preview"]) if preview is None else int(preview)
 
     src_dir = Path(input_dir).resolve() if input_dir is not None else stage_dir(name, "masks", used_seg, "images")
     files = require_images(src_dir, hint=f"Run 'python run.py configs/{name}.json --steps segment --seg-method {used_seg}' first or pass --input.")
@@ -149,16 +152,16 @@ def run_separate_instances(
 
         gray = (
             load_matching_gray(src.stem, labels.shape, orig_map, pre_map)
-            if (not no_overlay or idx < preview)
+            if (use_overlay or idx < use_preview)
             else None
         )
 
-        if not no_overlay and gray is not None:
+        if use_overlay and gray is not None:
             overlays_dir.mkdir(parents=True, exist_ok=True)
             Image.fromarray(render_instance_overlay(gray, labels)).save(overlays_dir / f"{src.stem}_overlay.png")
             overlays_saved += 1
 
-        if idx < preview:
+        if idx < use_preview:
             dist = res["info"].get("dist_map")
             save_grid(
                 [
@@ -172,7 +175,7 @@ def run_separate_instances(
 
     total = sum(counts)
     mean_c = (total / len(counts)) if counts else 0.0
-    print(f"[{name}] separated {len(files)} images ({tag}) -> {labels_dir} (total={total}, mean={mean_c:.1f}/img, overlays={overlays_saved}, previews={min(preview, len(files))})")
+    print(f"[{name}] separated {len(files)} images ({tag}) -> {labels_dir} (total={total}, mean={mean_c:.1f}/img, overlays={overlays_saved}, previews={min(use_preview, len(files))})")
     return {"dataset": name, "tag": tag, "count": len(files), "total_particles": total, "labels_dir": labels_dir, "out_root": out_root}
 
 
@@ -183,8 +186,8 @@ def main() -> int:
     parser.add_argument("--method", choices=sorted(METHODS), default=None, help="Separation method.")
     parser.add_argument("--input", type=Path, default=None, help="Override binary mask directory.")
     parser.add_argument("--out", type=Path, default=None, help="Output directory (default: outputs/<name>/instances/<seg>__<sep>).")
-    parser.add_argument("--no-overlay", action="store_true", help="Skip saving native-resolution overlay images.")
-    parser.add_argument("--preview", type=int, default=3, help="Number of 3-panel previews to save.")
+    parser.add_argument("--no-overlay", action="store_true", default=None, help="Skip saving native-resolution overlay images.")
+    parser.add_argument("--preview", type=int, default=None, help="Number of 3-panel previews to save.")
     parser.add_argument("--limit", type=int, default=None, help="Process at most N masks.")
     args = parser.parse_args()
     run_separate_instances(

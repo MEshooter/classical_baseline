@@ -2,6 +2,14 @@
   "name": "decost_synthetic_powder_a",
   "images_dir": "../dataset/02_Synthetic_Powder/DeCost2017_Synthetic_Powder_SEM/a-lognormal-loc0.1-shape0.5/renders",
   "mask_dir": null,
+  "size_gt": {
+    "dir": "../dataset/02_Synthetic_Powder/DeCost2017_Synthetic_Powder_SEM/a-lognormal-loc0.1-shape0.5/particles",
+    "format": "json_list",
+    "list_key": "particles",
+    "size_key": "size",
+    "scale": 112.0,
+    "suffix": ""
+  },
   "roi": null,
   "mask_apply_roi": false,
   "pixel_size_um": null,
@@ -34,5 +42,26 @@
     "min_area_px": 0,
     "min_solidity": 0.0,
     "min_circularity": 0.0
-  }
+  },
+  "evaluate": {
+    "pixel_metrics": false,
+    "instance_metrics": false,
+    "psd_metrics": true,
+    "iou_thresh": 0.5
+  },
+  "output": {
+    "save_intermediate": false,
+    "save_overlay": false,
+    "save_numbered": false,
+    "save_per_image_csv": false,
+    "save_eval_visual": false,
+    "save_eval_matches": false,
+    "preview": 1
+  },
+  "filter_presets": [
+    {"name": "all", "exclude_border": false, "min_area_px": 0, "min_solidity": 0.0, "min_circularity": 0.0},
+    {"name": "no_border", "exclude_border": true, "min_area_px": 0, "min_solidity": 0.0, "min_circularity": 0.0},
+    {"name": "complete", "exclude_border": true, "min_area_px": 12, "min_solidity": 0.88, "min_circularity": 0.75},
+    {"name": "strict", "exclude_border": true, "min_area_px": 15, "min_solidity": 0.90, "min_circularity": 0.80}
+  ]
 }

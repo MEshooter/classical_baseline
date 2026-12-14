@@ -31,6 +31,24 @@
     "watershed_line": false
   },
   "measure": {
-    "exclude_border": false
+    "exclude_border": false,
+    "min_area_px": 0,
+    "min_solidity": 0.0,
+    "min_circularity": 0.0
+  },
+  "evaluate": {
+    "pixel_metrics": true,
+    "instance_metrics": true,
+    "psd_metrics": true,
+    "iou_thresh": 0.5
+  },
+  "output": {
+    "save_intermediate": true,
+    "save_overlay": true,
+    "save_numbered": true,
+    "save_per_image_csv": true,
+    "save_eval_visual": true,
+    "save_eval_matches": true,
+    "preview": 3
   }
 }

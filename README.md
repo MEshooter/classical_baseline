@@ -18,14 +18,14 @@ Raw Images ─▶ [1] crop_roi ─▶ [2] preprocess ─▶ [3] segment_mask ─
 3. **Foreground Segmentation** (`pipeline/segment_mask.py`): Thresholding + morphological hole filling and speckle removal into `0/255` masks.
 4. **Instance Separation** (`pipeline/separate_instances.py`): Splitting touching particles into lossless `uint16` label maps and native-resolution overlays.
 5. **Measurement & Statistics** (`pipeline/measure.py`): Per-particle geometry, per-image CSVs & numbered overlays, and dataset-level PSD (`D10/D50/D90`, `Span`, `CV`).
-6. **Quantitative Evaluation** (`pipeline/evaluate.py`): Pixel, count, instance-matching, and PSD comparison against ground-truth masks (skipped automatically if `mask_dir` is `null`).
+6. **Quantitative Evaluation** (`pipeline/evaluate.py`): Composable metric toggles in config (`evaluate.pixel_metrics`, `evaluate.instance_metrics`, `evaluate.psd_metrics`, `evaluate.iou_thresh`) evaluated against `mask_dir` and/or `size_gt`, skipped automatically when none are active.
 
 ## 2. Key Methods
 
 - **Safe Grayscale Loading & Preprocessing**: Reads palette TIFFs (`mode='P'`) via `convert('L')` instead of raw palette indices and min-max scales 16-bit inputs. Normalizes polarity (`bright` foreground on dark background), removes uneven illumination using large-kernel morphological White Top-Hat (or Gaussian background subtraction), and suppresses noise with edge-preserving median (or bilateral/Gaussian) filtering.
 - **Foreground Segmentation & Cleanup**: Provides global `Otsu` and local `Adaptive` baselines alongside `Li` (minimum cross-entropy), 3-class `Multi-Otsu`, and automatic `Hysteresis` dual thresholding (`low=Li`, `high=Otsu`) to recover dim SEM particles often missed when bright edges skew Otsu upward. Applies area-limited hole filling (fills interior dark centers without closing inter-particle gaps) and small-object removal.
 - **Touching-Particle Separation**: Computes a Gaussian-smoothed Euclidean Distance Transform (`EDT`), extracts markers via `peak_local_max` (`watershed_edt`) or `H-maxima` suppression (`watershed_hmax`), ensures every connected component receives at least one seed, and applies marker-controlled watershed (with 8-connected `connected` as an unsplit ablation baseline).
-- **Geometry & Quantitative Evaluation**: Extracts `Area`, `Perimeter`, `ECD`, `Feret Max`, `Circularity`, and `Solidity` via `regionprops` (with optional complete-particle quality gating: `exclude_border`, `min_area_px`, `min_solidity`, `min_circularity`) and converts to `nm`/`µm` using `pixel_size_um`. Evaluates predictions against `4`/`8`-connected or `uint16` GT masks using Pixel IoU/Dice, count MAE/MAPE, 1-to-1 instance P/R/F1 (`IoU ≥ 0.5`), and two-sample KS tests.
+- **Geometry & Quantitative Evaluation**: Extracts `Area`, `Perimeter`, `ECD`, `Feret Max`, `Circularity`, and `Solidity` via `regionprops` (with optional complete-particle quality gating: `exclude_border`, `min_area_px`, `min_solidity`, `min_circularity`) and converts to `nm`/`µm` using `pixel_size_um`. Every evaluation component (`pixel_metrics`, `instance_metrics`, `psd_metrics`) and output artifact (`output.save_intermediate`, `save_overlay`, `save_numbered`, `save_per_image_csv`, `save_eval_visual`, `save_eval_matches`, `preview`) is independently toggled via JSON config.
 
 ## 3. Usage Guide
 
@@ -42,9 +42,9 @@ pip install -r requirements.txt
 classical_baseline/
 ├── run.py                  # Unified 6-stage CLI entry point
 ├── ablation.py             # Multi-method ablation runner and report generator
-├── eval_tio2_filter.py     # Complete-particle quality-gating study on BAM TiO2
-├── eval_decost.py          # Mask-free 8-subset PSD evaluation on DeCost2017
-├── configs/                # Dataset JSON configs + dataset_template.json
+├── filter_study.py         # Dataset-agnostic complete-particle quality-gating study
+├── batch_eval.py           # Dataset-agnostic multi-subset suite runner & batch evaluation
+├── configs/                # Dataset/suite JSON configs + dataset_template.json
 ├── pipeline/               # Stage modules (crop_roi, preprocess, segment_mask, separate_instances, measure, evaluate)
 ├── utils/                  # Shared config loader, safe image I/O, and visualization helpers
 └── outputs/<dataset>/      # roi/ -> preprocessed/ -> masks/<seg>/ -> instances/<seg>__<sep>/ -> measurements/ -> eval/
@@ -65,10 +65,10 @@ python run.py configs/decost_synthetic_powder_a.json --limit 5 --no-overlay
 # 4. Run a single stage module directly
 python -m pipeline.evaluate configs/bam_tio2_sem.json
 
-# 5. Run controlled ablation, TiO2 quality-filter study, or DeCost2017 PSD evaluation
+# 5. Run controlled ablation, complete-particle filter study, or multi-subset suite batch evaluation
 python ablation.py configs/bam_tio2_sem.json
-python eval_tio2_filter.py configs/bam_tio2_sem.json
-python eval_decost.py --limit 50
+python filter_study.py configs/bam_tio2_sem.json
+python batch_eval.py configs/decost_2017_suite.json --limit 50
 ```
 
 ### Adding a New Dataset

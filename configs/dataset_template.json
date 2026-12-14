@@ -3,7 +3,8 @@
     "usage": "复制本文件并重命名为 configs/<your_dataset>.json 后删除 _guide（保留也不影响程序运行）",
     "paths": "相对路径均相对于 classical_baseline/ 目录解析，也可填绝对路径",
     "roi": "[x1, y1, x2, y2] 裁切像素区域（用于去除底部信息栏）；无信息栏填 null",
-    "mask_dir": "手工/标准真值掩膜目录；无真值填 null（evaluate 阶段将自动跳过）",
+    "mask_dir": "手工/标准真值掩膜目录；无真值填 null（evaluate 阶段将自动跳过，除非配置了 size_gt）",
+    "size_gt": "可选非掩膜粒径真值配置 {dir, format(json_list|csv_column), list_key, size_key, scale, suffix}；无则填 null",
     "mask_apply_roi": "true=真值掩膜仍带信息栏需按 roi 同步裁切；false=真值已是裁切后尺寸",
     "pixel_size_um": "物理标定比例（微米/像素，如 7.344 nm/px 填 0.007344）；未标定填 null（以 px 统计）",
     "mask_connectivity": "二值真值连通域解析方式：4（仅4-连通，如 BAM TiO2）/ 8 / null（直接读取 uint16 实例 ID 图）",
@@ -12,11 +13,14 @@
     "preprocess": "bg_method: none|tophat|gaussian；denoise_method: none|median|bilateral|gaussian；clahe: true|false",
     "segment": "method: otsu|li|multiotsu|hysteresis|adaptive；max_hole_area(-1=全填,0=不填)；min_object_area",
     "separate": "method: connected|watershed_edt|watershed_hmax；dist_sigma；min_distance；h_max；min_area；watershed_line",
-    "measure": "exclude_border: true=剔除触边颗粒; min_area_px/min_solidity/min_circularity: 完整颗粒筛选阈值(0=不过滤)"
+    "measure": "exclude_border: true=剔除触边颗粒; min_area_px/min_solidity/min_circularity: 完整颗粒筛选阈值(0=不过滤)",
+    "evaluate": "按需开关评估项：pixel_metrics/instance_metrics(需 mask_dir)、psd_metrics(mask_dir 或 size_gt)、iou_thresh(默认 0.5)",
+    "output": "中间与可视化输出控制：save_intermediate(false=内存直传不落盘中间图)、save_overlay、save_numbered、save_per_image_csv、save_eval_visual、save_eval_matches、preview"
   },
   "name": "my_dataset_name",
   "images_dir": "../dataset/01_Particle_SEM/YourDataset/images",
   "mask_dir": null,
+  "size_gt": null,
   "roi": null,
   "mask_apply_roi": false,
   "pixel_size_um": null,
@@ -50,5 +54,20 @@
     "min_area_px": 0,
     "min_solidity": 0.0,
     "min_circularity": 0.0
+  },
+  "evaluate": {
+    "pixel_metrics": true,
+    "instance_metrics": true,
+    "psd_metrics": true,
+    "iou_thresh": 0.5
+  },
+  "output": {
+    "save_intermediate": true,
+    "save_overlay": true,
+    "save_numbered": true,
+    "save_per_image_csv": true,
+    "save_eval_visual": true,
+    "save_eval_matches": true,
+    "preview": 3
   }
 }

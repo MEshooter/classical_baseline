@@ -1,0 +1,12 @@
+{
+  "name": "decost_2017_suite",
+  "base_config": "configs/decost_synthetic_powder_a.json",
+  "root_dir": "../dataset/02_Synthetic_Powder/DeCost2017_Synthetic_Powder_SEM",
+  "images_subpath": "renders",
+  "size_gt_subpath": "particles",
+  "filter_regimes": [
+    {"name": "raw", "exclude_border": false, "min_area_px": 0, "min_solidity": 0.0, "min_circularity": 0.0},
+    {"name": "complete", "exclude_border": true, "min_area_px": 12, "min_solidity": 0.88, "min_circularity": 0.75},
+    {"name": "strict", "exclude_border": true, "min_area_px": 15, "min_solidity": 0.90, "min_circularity": 0.80}
+  ]
+}

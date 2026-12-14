@@ -65,10 +65,10 @@ def preprocess_array(
 
 
 def run_preprocess(
-    config_path: str | Path,
+    config_path: str | Path | dict[str, Any],
     input_dir: str | Path | None = None,
     out_dir: str | Path | None = None,
-    preview: int = 3,
+    preview: int | None = None,
     limit: int | None = None,
 ) -> dict[str, Any]:
     """Preprocess dataset images into 8-bit grayscale PNGs and comparison previews."""
@@ -76,6 +76,7 @@ def run_preprocess(
     name = meta["name"]
     cfg = meta.get("preprocess") or {}
     polarity = str(meta.get("foreground_polarity", "bright"))
+    use_preview = int(meta["output"]["preview"]) if preview is None else int(preview)
 
     if input_dir is not None:
         src_dir = Path(input_dir).resolve()
@@ -93,7 +94,7 @@ def run_preprocess(
     for idx, src in enumerate(files):
         stages = preprocess_array(load_grayscale_uint8(src), cfg=cfg, polarity=polarity)
         save_grayscale_png(stages["final"], img_out_dir / f"{src.stem}.png")
-        if idx < preview:
+        if idx < use_preview:
             save_grid(
                 [
                     ("Raw Gray (uint8)", stages["raw_gray"], "gray"),
@@ -104,7 +105,7 @@ def run_preprocess(
                 title=f"{name} | {src.name} (bg={cfg.get('bg_method')}:{cfg.get('bg_radius')}, denoise={cfg.get('denoise_method')}:{cfg.get('denoise_ksize')})",
             )
 
-    print(f"[{name}] preprocessed {len(files)} images -> {img_out_dir} (previews={min(preview, len(files))})")
+    print(f"[{name}] preprocessed {len(files)} images -> {img_out_dir} (previews={min(use_preview, len(files))})")
     return {"dataset": name, "count": len(files), "images_dir": img_out_dir, "out_root": out_root}
 
 
@@ -113,7 +114,7 @@ def main() -> int:
     parser.add_argument("config", type=Path, help="Path to dataset config JSON.")
     parser.add_argument("--input", type=Path, default=None, help="Override input image directory.")
     parser.add_argument("--out", type=Path, default=None, help="Output directory (default: outputs/<name>/preprocessed).")
-    parser.add_argument("--preview", type=int, default=3, help="Number of comparison previews to save.")
+    parser.add_argument("--preview", type=int, default=None, help="Number of comparison previews to save.")
     parser.add_argument("--limit", type=int, default=None, help="Process at most N images.")
     args = parser.parse_args()
     run_preprocess(args.config, input_dir=args.input, out_dir=args.out, preview=args.preview, limit=args.limit)

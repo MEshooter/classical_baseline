@@ -107,11 +107,11 @@ def segment_array(gray: np.ndarray, method: str = "otsu", cfg: dict[str, Any] | 
 
 
 def run_segment_mask(
-    config_path: str | Path,
+    config_path: str | Path | dict[str, Any],
     method: str | None = None,
     input_dir: str | Path | None = None,
     out_dir: str | Path | None = None,
-    preview: int = 3,
+    preview: int | None = None,
     limit: int | None = None,
 ) -> dict[str, Any]:
     """Run binary segmentation over preprocessed images and save 0/255 PNG masks."""
@@ -119,6 +119,7 @@ def run_segment_mask(
     name = meta["name"]
     cfg = meta.get("segment") or {}
     seg_method = str(method or cfg.get("method", "otsu"))
+    use_preview = int(meta["output"]["preview"]) if preview is None else int(preview)
 
     src_dir = Path(input_dir).resolve() if input_dir is not None else stage_dir(name, "preprocessed", "images")
     files = require_images(src_dir, hint=f"Run 'python run.py configs/{name}.json --steps preprocess' first or pass --input.")
@@ -136,7 +137,7 @@ def run_segment_mask(
         save_binary_mask_png(clean_mask, mask_out_dir / f"{src.stem}.png")
         fg_ratios.append(float(clean_mask.mean()))
 
-        if idx < preview:
+        if idx < use_preview:
             info = res["info"]
             thr = (
                 f", thr={info['threshold_low']:.1f}/{info['threshold_high']:.1f}"
@@ -154,7 +155,7 @@ def run_segment_mask(
             )
 
     mean_fg = (sum(fg_ratios) / len(fg_ratios) * 100.0) if fg_ratios else 0.0
-    print(f"[{name}] segmented {len(files)} masks ({seg_method}) -> {mask_out_dir} (mean_fg={mean_fg:.2f}%, previews={min(preview, len(files))})")
+    print(f"[{name}] segmented {len(files)} masks ({seg_method}) -> {mask_out_dir} (mean_fg={mean_fg:.2f}%, previews={min(use_preview, len(files))})")
     return {"dataset": name, "method": seg_method, "count": len(files), "masks_dir": mask_out_dir, "out_root": out_root}
 
 
@@ -164,7 +165,7 @@ def main() -> int:
     parser.add_argument("--method", choices=sorted(METHODS), default=None, help="Segmentation method.")
     parser.add_argument("--input", type=Path, default=None, help="Override preprocessed image directory.")
     parser.add_argument("--out", type=Path, default=None, help="Output directory (default: outputs/<name>/masks/<method>).")
-    parser.add_argument("--preview", type=int, default=3, help="Number of comparison previews to save.")
+    parser.add_argument("--preview", type=int, default=None, help="Number of comparison previews to save.")
     parser.add_argument("--limit", type=int, default=None, help="Process at most N images.")
     args = parser.parse_args()
     run_segment_mask(args.config, method=args.method, input_dir=args.input, out_dir=args.out, preview=args.preview, limit=args.limit)

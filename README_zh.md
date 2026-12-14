@@ -18,14 +18,14 @@
 3. **前景分割**（`pipeline/segment_mask.py`）：二值分割与形态学清理，输出严格 `0/255` 二值掩膜。
 4. **粘连分离**（`pipeline/separate_instances.py`）：切分粘连颗粒，输出无损 `uint16` 实例标签图（`labels/`）与原分辨率叠加图（`overlays/`）。
 5. **测量与统计**（`pipeline/measure.py`）：逐颗粒几何测量，按图导出明细表（`particles/`）与编号图（`numbered/`），汇总 $D_{10}/D_{50}/D_{90}$、Span 与粒径分布图。
-6. **定量评估**（`pipeline/evaluate.py`）：对照真值掩膜计算像素、计数、实例匹配与粒径分布一致性指标（无真值时自动跳过）。
+6. **定量评估**（`pipeline/evaluate.py`）：通过配置中的 `evaluate` 开关自由组合评估项（`pixel_metrics`、`instance_metrics`、`psd_metrics`、`iou_thresh`），自动匹配 `mask_dir` 或 `size_gt` 真值，均未启用时自动跳过。
 
 ## 2. 核心步骤方法
 
 - **安全读图与预处理**：通过 Pillow `convert('L')` 安全读取调色板图像（规避 `mode='P'` 调色板索引陷阱），并对 16-bit 图像做线性缩放；统一前景为“暗底亮颗粒”极性后，采用大核形态学白顶帽（White Top-Hat，或大尺度高斯减除）抑制背景照明漂移，再以中值滤波（或双边/高斯滤波）去噪保边。
 - **前景分割与形态学清理**：除经典全局 `Otsu` 与局部 `Adaptive` 阈值外，针对 SEM 亮边拉高 Otsu 阈值导致暗颗粒漏检的问题，提供最小交叉熵（`Li`）、三类 `Multi-Otsu` 与全自动双阈值滞后分割（`Hysteresis`，Otsu 定高阈值核 + Li 生长连通暗颗粒）；随后执行面积受限孔洞填充（仅填内部暗心、保留团聚体大空隙）与小噪点剔除。
 - **粘连颗粒分离**：计算高斯平滑后的欧氏距离变换（`EDT`），利用局部极大值（`watershed_edt`）或 `H-maxima` 抑制浅伪峰（`watershed_hmax`）提取种子，并为未命中种子的连通域自动补种后执行标记控制分水岭（另保留 `connected` 连通域作为不切分消融基线）。
-- **几何计量与定量评估**：基于 `regionprops` 提取面积、周长、等效圆直径（ECD）、最大 Feret 直径、圆度与实心度并换算物理单位（`nm` / `µm`），支持完整颗粒质量筛选（`exclude_border`、`min_area_px`、`min_solidity`、`min_circularity`）；支持 `4`/`8`-连通或 `uint16` 真值掩膜，评估 Pixel IoU/Dice、计数 MAE/MAPE、1-to-1 实例匹配 P/R/F1（`IoU ≥ 0.5`）及双样本 KS 检验。
+- **几何计量与定量评估**：基于 `regionprops` 提取面积、周长、等效圆直径（ECD）、最大 Feret 直径、圆度与实心度并换算物理单位（`nm` / `µm`），支持完整颗粒质量筛选（`exclude_border`、`min_area_px`、`min_solidity`、`min_circularity`）；所有评估指标项（`evaluate.pixel_metrics` / `instance_metrics` / `psd_metrics`）及中间与可视化输出（`output.save_intermediate`、`save_overlay`、`save_numbered`、`save_per_image_csv`、`save_eval_visual`、`save_eval_matches`、`preview`）均可通过 JSON 配置自由开关。
 
 ## 3. 操作指南
 
@@ -42,9 +42,9 @@ pip install -r requirements.txt
 classical_baseline/
 ├── run.py                  # 一键串联 6 阶段总入口
 ├── ablation.py             # 多组合消融对比与报告生成脚本
-├── eval_tio2_filter.py     # BAM TiO2 完整颗粒质量筛选对比实验
-├── eval_decost.py          # DeCost2017 无掩膜 8 子集粒径分布评估脚本
-├── configs/                # 数据集配置 JSON 与填写模板 dataset_template.json
+├── filter_study.py         # 数据集无关的完整颗粒质量筛选对比实验
+├── batch_eval.py           # 数据集无关的多子集套组批量运行与跨组评估脚本
+├── configs/                # 数据集 / 套组配置 JSON 与填写模板 dataset_template.json
 ├── pipeline/               # 6 个阶段模块（crop_roi / preprocess / segment_mask / separate_instances / measure / evaluate）
 ├── utils/                  # 共享配置加载、安全图像读写与可视化工具
 └── outputs/<dataset>/      # roi/ -> preprocessed/ -> masks/<seg>/ -> instances/<seg>__<sep>/ -> measurements/ -> eval/
@@ -65,10 +65,10 @@ python run.py configs/decost_synthetic_powder_a.json --limit 5 --no-overlay
 # 4. 单独运行某个阶段模块
 python -m pipeline.evaluate configs/bam_tio2_sem.json
 
-# 5. 运行消融对比、TiO2 完整颗粒筛选实验、DeCost2017 粒径分布评估
+# 5. 运行消融对比、完整颗粒筛选实验、多子集套组批量评估
 python ablation.py configs/bam_tio2_sem.json
-python eval_tio2_filter.py configs/bam_tio2_sem.json
-python eval_decost.py --limit 50
+python filter_study.py configs/bam_tio2_sem.json
+python batch_eval.py configs/decost_2017_suite.json --limit 50
 ```
 
 ### 接入新数据集

@@ -1,4 +1,4 @@
-"""Quantitative evaluation against manual ground-truth masks and PSD consistency."""
+"""Configurable quantitative evaluation across pixel, instance, and PSD metrics."""
 
 from __future__ import annotations
 
@@ -17,8 +17,8 @@ from PIL import Image
 from scipy import stats
 from skimage import measure
 
-from pipeline.measure import choose_ecd_column, compute_size_stats, measure_labels
-from utils.dataset import build_stem_map, load_dataset_config, require_images, stage_dir, validate_roi
+from pipeline.measure import choose_ecd_column, compute_size_stats, filter_particles, measure_labels
+from utils.dataset import build_stem_map, list_images, load_dataset_config, require_images, stage_dir, validate_roi
 from utils.image_io import load_label_png, load_matching_gray
 from utils.viz import save_eval_overlay, save_psd_comparison
 
@@ -122,6 +122,49 @@ def _rel_err_pct(pred_val: float | None, gt_val: float | None) -> float | None:
     return float((pred_val - gt_val) / gt_val * 100.0)
 
 
+def compute_norm_ks(pred_arr: np.ndarray, gt_arr: np.ndarray) -> float | None:
+    """Compute median-normalized two-sample KS statistic (scale-free shape distance)."""
+    if pred_arr.size == 0 or gt_arr.size == 0:
+        return None
+    mp, mg = float(np.median(pred_arr)), float(np.median(gt_arr))
+    if mp <= 0 or mg <= 0:
+        return None
+    return float(stats.ks_2samp(pred_arr / mp, gt_arr / mg).statistic)
+
+
+def find_size_gt_file(stem: str, sgt_cfg: dict[str, Any]) -> Path:
+    """Locate paired JSON or CSV size ground-truth file for an image stem."""
+    gt_dir = Path(sgt_cfg["dir"])
+    ext = ".csv" if sgt_cfg.get("format") == "csv_column" else ".json"
+    suffix = str(sgt_cfg.get("suffix", ""))
+    for candidate in (gt_dir / f"{stem}{suffix}{ext}", gt_dir / f"{stem}{ext}"):
+        if candidate.is_file():
+            return candidate
+    raise FileNotFoundError(f"Matching size_gt file not found for '{stem}' in '{gt_dir}'.")
+
+
+def load_size_gt_values(path: Path, sgt_cfg: dict[str, Any]) -> np.ndarray:
+    """Load scalar particle sizes from a paired JSON list or CSV column and apply scale."""
+    fmt = str(sgt_cfg.get("format", "json_list"))
+    size_key = str(sgt_cfg.get("size_key", "size"))
+    scale = float(sgt_cfg.get("scale", 1.0))
+
+    if fmt == "json_list":
+        data = json.loads(path.read_text(encoding="utf-8"))
+        list_key = sgt_cfg.get("list_key")
+        items = data[list_key] if (isinstance(data, dict) and list_key) else data
+        vals = [float(it[size_key] if isinstance(it, dict) else it) * scale for it in items]
+        return np.asarray(vals, dtype=np.float64)
+
+    if fmt == "csv_column":
+        df = pd.read_csv(path)
+        if size_key not in df.columns:
+            raise KeyError(f"Column '{size_key}' not found in {path}.")
+        return df[size_key].dropna().to_numpy(dtype=np.float64) * scale
+
+    raise ValueError(f"Unsupported size_gt format '{fmt}'; expected 'json_list' or 'csv_column'.")
+
+
 def _build_match_rows(
     image_name: str,
     n_pred: int,
@@ -144,106 +187,6 @@ def _build_match_rows(
     return rows
 
 
-def evaluate_image(
-    pred_path: Path,
-    gt_path: Path,
-    *,
-    connectivity: int | None,
-    roi: tuple[int, int, int, int] | None,
-    pixel_size_um: float | None,
-    exclude_border: bool,
-    ecd_col: str,
-    unit: str,
-    iou_thresh: float,
-) -> dict[str, Any]:
-    """Evaluate one prediction label map against GT, returning metrics, matches, and arrays."""
-    pred_lbl = load_label_png(pred_path)
-    gt_lbl = load_gt_labels(gt_path, connectivity=connectivity, roi=roi)
-    if pred_lbl.shape != gt_lbl.shape:
-        raise ValueError(f"Shape mismatch for {pred_path.stem}: pred={pred_lbl.shape} vs gt={gt_lbl.shape}")
-
-    px_m = eval_pixel_metrics(pred_lbl > 0, gt_lbl > 0)
-    inst_m = eval_instance_metrics(pred_lbl, gt_lbl, iou_thresh=iou_thresh)
-
-    p_rows = measure_labels(pred_lbl, pred_path.stem, pixel_size_um, exclude_border)
-    g_rows = measure_labels(gt_lbl, pred_path.stem, pixel_size_um, exclude_border)
-    pred_ecd = {int(r["particle_id"]): float(r[ecd_col]) for r in p_rows}
-    gt_ecd = {int(r["particle_id"]): float(r[ecd_col]) for r in g_rows}
-    p_vals, g_vals = list(pred_ecd.values()), list(gt_ecd.values())
-    st_p, st_g = compute_size_stats(np.asarray(p_vals)), compute_size_stats(np.asarray(g_vals))
-
-    def _r(val: float | None, ndigits: int = 2) -> float | None:
-        return round(val, ndigits) if val is not None else None
-
-    scalar_inst = {k: v for k, v in inst_m.items() if k not in ("matches", "matched_pred_ids", "matched_gt_ids")}
-    summary_row = {
-        "image": pred_path.stem,
-        **{k: round(v, 4) for k, v in px_m.items()},
-        **{k: (round(v, 4) if isinstance(v, float) else v) for k, v in scalar_inst.items()},
-        f"gt_d10_{unit}": _r(st_g["d10"]), f"gt_d50_{unit}": _r(st_g["d50"]), f"gt_d90_{unit}": _r(st_g["d90"]),
-        f"pred_d10_{unit}": _r(st_p["d10"]), f"pred_d50_{unit}": _r(st_p["d50"]), f"pred_d90_{unit}": _r(st_p["d90"]),
-        "d50_rel_err_pct": _r(_rel_err_pct(st_p["d50"], st_g["d50"])),
-    }
-    match_rows = _build_match_rows(pred_path.stem, inst_m["pred_count"], inst_m["gt_count"], inst_m, pred_ecd, gt_ecd, unit)
-    return {
-        "summary_row": summary_row,
-        "match_rows": match_rows,
-        "p_vals": p_vals,
-        "g_vals": g_vals,
-        "pred_lbl": pred_lbl,
-        "gt_lbl": gt_lbl,
-        "matched_pred_ids": inst_m["matched_pred_ids"],
-        "matched_gt_ids": inst_m["matched_gt_ids"],
-    }
-
-
-def summarize_evaluation(
-    df: pd.DataFrame,
-    pred_arr: np.ndarray,
-    gt_arr: np.ndarray,
-    *,
-    dataset: str,
-    tag: str,
-    iou_thresh: float,
-    connectivity: int | None,
-    unit: str,
-    visuals_saved: int,
-) -> dict[str, Any]:
-    """Aggregate per-image metrics, micro/macro instance F1, PSD errors, and KS test."""
-    total_gt, total_pred = int(df["gt_count"].sum()), int(df["pred_count"].sum())
-    total_tp, total_fp, total_fn = int(df["tp"].sum()), int(df["fp"].sum()), int(df["fn"].sum())
-    micro_p = total_tp / total_pred if total_pred else 0.0
-    micro_r = total_tp / total_gt if total_gt else 0.0
-    micro_f1 = (2 * micro_p * micro_r / (micro_p + micro_r)) if (micro_p + micro_r) else 0.0
-
-    nonzero_gt = df[df["gt_count"] > 0]
-    count_mape = float((nonzero_gt["count_err"].abs() / nonzero_gt["gt_count"]).mean() * 100.0) if not nonzero_gt.empty else 0.0
-
-    st_pred, st_gt = compute_size_stats(pred_arr), compute_size_stats(gt_arr)
-    ks_res = stats.ks_2samp(pred_arr, gt_arr) if (len(pred_arr) > 0 and len(gt_arr) > 0) else None
-
-    return {
-        "dataset": dataset, "tag": tag, "n_images": len(df), "visuals_saved": visuals_saved,
-        "iou_thresh": iou_thresh, "mask_connectivity": connectivity, "size_unit": unit,
-        "pixel_iou_mean": float(df["pixel_iou"].mean()), "pixel_dice_mean": float(df["pixel_dice"].mean()),
-        "pixel_precision_mean": float(df["pixel_precision"].mean()), "pixel_recall_mean": float(df["pixel_recall"].mean()),
-        "gt_total_count": total_gt, "pred_total_count": total_pred,
-        "count_mae": float(df["count_err"].abs().mean()), "count_mape_pct": count_mape,
-        "inst_tp": total_tp, "inst_fp": total_fp, "inst_fn": total_fn,
-        "inst_precision_macro": float(df["inst_precision"].mean()),
-        "inst_recall_macro": float(df["inst_recall"].mean()),
-        "inst_f1_macro": float(df["inst_f1"].mean()),
-        "inst_precision_micro": micro_p, "inst_recall_micro": micro_r, "inst_f1_micro": micro_f1,
-        "gt_psd": st_gt, "pred_psd": st_pred,
-        "d10_rel_err_pct": _rel_err_pct(st_pred["d10"], st_gt["d10"]),
-        "d50_rel_err_pct": _rel_err_pct(st_pred["d50"], st_gt["d50"]),
-        "d90_rel_err_pct": _rel_err_pct(st_pred["d90"], st_gt["d90"]),
-        "mean_rel_err_pct": _rel_err_pct(st_pred["mean"], st_gt["mean"]),
-        "ks_statistic": float(ks_res.statistic) if ks_res is not None else None,
-        "ks_pvalue": float(ks_res.pvalue) if ks_res is not None else None,
-    }
-
-
 def _resolve_gt_dir(meta: dict[str, Any], explicit_gt: str | Path | None) -> Path | None:
     if explicit_gt is not None:
         return Path(explicit_gt).resolve()
@@ -253,108 +196,271 @@ def _resolve_gt_dir(meta: dict[str, Any], explicit_gt: str | Path | None) -> Pat
     return meta.get("mask_dir")
 
 
+def _r(val: float | None, ndigits: int = 2) -> float | None:
+    return round(val, ndigits) if val is not None else None
+
+
 def run_evaluate(
-    config_path: str | Path,
+    config_path: str | Path | dict[str, Any],
     seg_method: str | None = None,
     sep_method: str | None = None,
     input_dir: str | Path | None = None,
     gt_dir: str | Path | None = None,
     out_dir: str | Path | None = None,
-    iou_thresh: float = 0.5,
-    save_visuals: bool = True,
+    iou_thresh: float | None = None,
+    save_visuals: bool | None = None,
     limit: int | None = None,
+    precomputed_labels: dict[str, np.ndarray] | None = None,
+    precomputed_grays: dict[str, np.ndarray] | None = None,
 ) -> dict[str, Any]:
-    """Evaluate predictions against GT masks and export per-image visuals, CSVs, and summary."""
+    """Evaluate predictions using composable pixel, instance, and PSD config options."""
     meta = load_dataset_config(config_path)
     name = meta["name"]
     used_seg = str(seg_method or (meta.get("segment") or {}).get("method", "otsu"))
     used_sep = str(sep_method or (meta.get("separate") or {}).get("method", "watershed_edt"))
     tag = f"{used_seg}__{used_sep}"
 
+    eval_cfg, out_cfg = meta["evaluate"], meta["output"]
     resolved_gt = _resolve_gt_dir(meta, gt_dir)
-    if resolved_gt is None:
-        print(f"[{name}] 数据集未配置真值掩膜目录，跳过评估。")
+    sgt_cfg = meta.get("size_gt")
+
+    do_pixel = bool(eval_cfg["pixel_metrics"]) and (resolved_gt is not None)
+    do_instance = bool(eval_cfg["instance_metrics"]) and (resolved_gt is not None)
+    do_psd = bool(eval_cfg["psd_metrics"]) and (sgt_cfg is not None or resolved_gt is not None)
+
+    if not (do_pixel or do_instance or do_psd):
+        print(f"[{name}] 未启用任何可用评估项或缺少对应真值，跳过评估。")
         return {"dataset": name, "skipped": True}
 
-    pred_dir = Path(input_dir).resolve() if input_dir is not None else stage_dir(name, "instances", tag, "labels")
-    pred_files = require_images(pred_dir, hint=f"Run 'python run.py configs/{name}.json --steps separate' first or pass --input.")
-    if limit is not None:
-        pred_files = pred_files[:limit]
+    use_iou = float(eval_cfg["iou_thresh"]) if iou_thresh is None else float(iou_thresh)
+    use_visuals = bool(out_cfg["save_eval_visual"]) if save_visuals is None else bool(save_visuals)
+    use_matches = bool(out_cfg["save_eval_matches"])
 
-    gt_map = build_stem_map(resolved_gt)
+    if precomputed_labels is not None:
+        stems = sorted(precomputed_labels.keys())[:limit] if limit is not None else sorted(precomputed_labels.keys())
+        items: list[tuple[str, np.ndarray]] = [(s, precomputed_labels[s]) for s in stems]
+    else:
+        pred_dir = Path(input_dir).resolve() if input_dir is not None else stage_dir(name, "instances", tag, "labels")
+        pred_files = require_images(pred_dir, hint=f"Run 'python run.py configs/{name}.json --steps separate' first or pass --input.")
+        if limit is not None:
+            pred_files = pred_files[:limit]
+        items = [(p.stem, load_label_png(p)) for p in pred_files]
+
+    need_gt_mask = do_pixel or do_instance or (do_psd and sgt_cfg is None)
+    gt_map = build_stem_map(resolved_gt) if (need_gt_mask and resolved_gt is not None) else {}
+    mask_suffix, connectivity = str(meta.get("mask_suffix", "")), meta.get("mask_connectivity")
+    roi = meta.get("roi") if (meta.get("mask_apply_roi") and resolved_gt != stage_dir(name, "roi", "masks")) else None
+
     orig_map = build_stem_map(stage_dir(name, "roi", "images") if meta.get("roi") is not None else meta["images_dir"])
     pre_map = build_stem_map(stage_dir(name, "preprocessed", "images"))
-    mask_suffix, connectivity = str(meta.get("mask_suffix", "")), meta.get("mask_connectivity")
-    roi = meta.get("roi") if meta.get("mask_apply_roi") else None
     pixel_size_um = meta.get("pixel_size_um")
-    exclude_border = bool((meta.get("measure") or {}).get("exclude_border", False))
+    measure_cfg = meta.get("measure") or {}
+    filter_kw = {
+        "exclude_border": bool(measure_cfg.get("exclude_border", False)),
+        "min_area_px": float(measure_cfg.get("min_area_px", 0.0)),
+        "min_solidity": float(measure_cfg.get("min_solidity", 0.0)),
+        "min_circularity": float(measure_cfg.get("min_circularity", 0.0)),
+    }
     ecd_col, unit = choose_ecd_column(pixel_size_um)
 
     out_root = Path(out_dir).resolve() if out_dir is not None else stage_dir(name, "eval", tag)
+    out_root.mkdir(parents=True, exist_ok=True)
     matches_dir, visuals_dir = out_root / "matches", out_root / "visuals"
-    matches_dir.mkdir(parents=True, exist_ok=True)
+    if do_instance and use_matches:
+        matches_dir.mkdir(parents=True, exist_ok=True)
 
-    rows, pred_ecds, gt_ecds = [], [], []
-    visuals_saved = 0
+    rows, pred_ecds, gt_ecds, per_img_d50 = [], [], [], []
+    raw_pred_total, visuals_saved = 0, 0
     match_cols = ["image", "status", "pred_id", "gt_id", "iou", f"pred_ecd_{unit}", f"gt_ecd_{unit}"]
 
-    for pred_path in pred_files:
-        gt_path = gt_map.get(f"{pred_path.stem}{mask_suffix}") or gt_map.get(pred_path.stem)
-        if gt_path is None:
-            raise FileNotFoundError(f"Matching GT mask not found for '{pred_path.name}' in '{resolved_gt}'.")
+    for stem, pred_lbl in items:
+        row: dict[str, Any] = {"image": stem}
+        gt_lbl: np.ndarray | None = None
+        if need_gt_mask and resolved_gt is not None:
+            gt_path = gt_map.get(f"{stem}{mask_suffix}") or gt_map.get(stem)
+            if gt_path is None:
+                raise FileNotFoundError(f"Matching GT mask not found for '{stem}' in '{resolved_gt}'.")
+            gt_lbl = load_gt_labels(gt_path, connectivity=connectivity, roi=roi)
+            if pred_lbl.shape != gt_lbl.shape:
+                raise ValueError(f"Shape mismatch for {stem}: pred={pred_lbl.shape} vs gt={gt_lbl.shape}")
 
-        res = evaluate_image(
-            pred_path, gt_path, connectivity=connectivity, roi=roi,
-            pixel_size_um=pixel_size_um, exclude_border=exclude_border,
-            ecd_col=ecd_col, unit=unit, iou_thresh=iou_thresh,
-        )
-        row = res["summary_row"]
+        if do_pixel and gt_lbl is not None:
+            px_m = eval_pixel_metrics(pred_lbl > 0, gt_lbl > 0)
+            row.update({k: round(v, 4) for k, v in px_m.items()})
+
+        inst_m: dict[str, Any] | None = None
+        if do_instance and gt_lbl is not None:
+            inst_m = eval_instance_metrics(pred_lbl, gt_lbl, iou_thresh=use_iou)
+            scalar_inst = {k: v for k, v in inst_m.items() if k not in ("matches", "matched_pred_ids", "matched_gt_ids")}
+            row.update({k: (round(v, 4) if isinstance(v, float) else v) for k, v in scalar_inst.items()})
+
+        pred_ecd_map: dict[int, float] = {}
+        gt_ecd_map: dict[int, float] = {}
+        if do_psd or (do_instance and use_matches):
+            raw_p = measure_labels(pred_lbl, stem, pixel_size_um, exclude_border=False)
+            raw_pred_total += len(raw_p)
+            p_rows = filter_particles(raw_p, **filter_kw)
+            pred_ecd_map = {int(r["particle_id"]): float(r[ecd_col]) for r in p_rows}
+            if gt_lbl is not None and (sgt_cfg is None or (do_instance and use_matches)):
+                g_rows = filter_particles(measure_labels(gt_lbl, stem, pixel_size_um, exclude_border=False), **filter_kw)
+                gt_ecd_map = {int(r["particle_id"]): float(r[ecd_col]) for r in g_rows}
+
+        if do_psd:
+            p_vals = np.array(list(pred_ecd_map.values()), dtype=np.float64)
+            if sgt_cfg is not None:
+                g_vals = load_size_gt_values(find_size_gt_file(stem, sgt_cfg), sgt_cfg)
+            else:
+                g_vals = np.array(list(gt_ecd_map.values()), dtype=np.float64)
+
+            st_p, st_g = compute_size_stats(p_vals), compute_size_stats(g_vals)
+            ks_stat = float(stats.ks_2samp(p_vals, g_vals).statistic) if (p_vals.size and g_vals.size) else None
+            nks_stat = compute_norm_ks(p_vals, g_vals)
+            if st_p["d50"] is not None:
+                per_img_d50.append(float(st_p["d50"]))
+            pred_ecds.extend(p_vals.tolist())
+            gt_ecds.extend(g_vals.tolist())
+            if not do_instance:
+                row["gt_count"] = st_g["count"]
+                row["pred_count"] = st_p["count"]
+            row.update({
+                f"gt_d10_{unit}": _r(st_g["d10"]), f"gt_d50_{unit}": _r(st_g["d50"]), f"gt_d90_{unit}": _r(st_g["d90"]),
+                f"pred_d10_{unit}": _r(st_p["d10"]), f"pred_d50_{unit}": _r(st_p["d50"]), f"pred_d90_{unit}": _r(st_p["d90"]),
+                "d50_rel_err_pct": _r(_rel_err_pct(st_p["d50"], st_g["d50"])),
+                "ks_stat": _r(ks_stat, 4), "norm_ks_stat": _r(nks_stat, 4),
+            })
+
+        if do_instance and inst_m is not None and gt_lbl is not None:
+            if use_matches:
+                m_rows = _build_match_rows(stem, inst_m["pred_count"], inst_m["gt_count"], inst_m, pred_ecd_map, gt_ecd_map, unit)
+                pd.DataFrame(m_rows, columns=match_cols).to_csv(matches_dir / f"{stem}_matches.csv", index=False, encoding="utf-8-sig")
+            if use_visuals:
+                gray = precomputed_grays.get(stem) if precomputed_grays is not None else None
+                if gray is None or gray.shape != pred_lbl.shape:
+                    gray = load_matching_gray(stem, pred_lbl.shape, orig_map, pre_map)
+                iou_txt = f"IoU={row['pixel_iou']:.3f} " if do_pixel else ""
+                txt = f"{stem} | {iou_txt}F1={row['inst_f1']:.3f} | TP(G)={row['tp']} FP(R)={row['fp']} FN(Y)={row['fn']}"
+                save_eval_overlay(gray, pred_lbl, gt_lbl, inst_m["matched_pred_ids"], inst_m["matched_gt_ids"], txt, visuals_dir / f"{stem}_eval.png")
+                visuals_saved += 1
+
         rows.append(row)
-        pred_ecds.extend(res["p_vals"])
-        gt_ecds.extend(res["g_vals"])
-
-        pd.DataFrame(res["match_rows"], columns=match_cols).to_csv(matches_dir / f"{pred_path.stem}_matches.csv", index=False, encoding="utf-8-sig")
-
-        if save_visuals:
-            gray = load_matching_gray(pred_path.stem, res["pred_lbl"].shape, orig_map, pre_map)
-            txt = f"{pred_path.stem} | IoU={row['pixel_iou']:.3f} F1={row['inst_f1']:.3f} | TP(G)={row['tp']} FP(R)={row['fp']} FN(Y)={row['fn']}"
-            save_eval_overlay(gray, res["pred_lbl"], res["gt_lbl"], res["matched_pred_ids"], res["matched_gt_ids"], txt, visuals_dir / f"{pred_path.stem}_eval.png")
-            visuals_saved += 1
 
     df = pd.DataFrame(rows)
     df.to_csv(out_root / "per_image_eval.csv", index=False, encoding="utf-8-sig")
 
-    pred_arr, gt_arr = np.asarray(pred_ecds, dtype=np.float64), np.asarray(gt_ecds, dtype=np.float64)
-    summary = summarize_evaluation(
-        df, pred_arr, gt_arr, dataset=name, tag=tag, iou_thresh=iou_thresh,
-        connectivity=connectivity, unit=unit, visuals_saved=visuals_saved,
-    )
-    (out_root / "eval_summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
-    save_psd_comparison(pred_arr, gt_arr, summary["pred_psd"], summary["gt_psd"], summary["ks_statistic"], unit, out_root / "psd_comparison.png", title=f"{name} | {tag} Evaluation (n_imgs={len(df)})")
+    summary: dict[str, Any] = {
+        "dataset": name,
+        "tag": tag,
+        "n_images": len(df),
+        "size_unit": unit,
+        "enabled_metrics": {"pixel": do_pixel, "instance": do_instance, "psd": do_psd},
+        "visuals_saved": visuals_saved,
+    }
 
-    print(
-        f"[{name}] eval ({tag}, {len(df)} imgs, visuals={visuals_saved}) -> {out_root}\n"
-        f"  Pixel IoU={summary['pixel_iou_mean']:.4f}, Dice={summary['pixel_dice_mean']:.4f} | "
-        f"Count GT={summary['gt_total_count']} vs Pred={summary['pred_total_count']} (MAE={summary['count_mae']:.1f}, MAPE={summary['count_mape_pct']:.1f}%)\n"
-        f"  Inst@{iou_thresh:.2f} Macro P={summary['inst_precision_macro']:.3f} R={summary['inst_recall_macro']:.3f} F1={summary['inst_f1_macro']:.3f} | "
-        f"D50 GT={summary['gt_psd']['d50']:.1f} vs Pred={summary['pred_psd']['d50']:.1f} {unit} ({summary['d50_rel_err_pct']:+.1f}%)"
-    )
+    if do_pixel:
+        summary.update({
+            "pixel_iou_mean": float(df["pixel_iou"].mean()),
+            "pixel_dice_mean": float(df["pixel_dice"].mean()),
+            "pixel_precision_mean": float(df["pixel_precision"].mean()),
+            "pixel_recall_mean": float(df["pixel_recall"].mean()),
+        })
+
+    if do_instance:
+        total_gt, total_pred = int(df["gt_count"].sum()), int(df["pred_count"].sum())
+        total_tp, total_fp, total_fn = int(df["tp"].sum()), int(df["fp"].sum()), int(df["fn"].sum())
+        micro_p = total_tp / total_pred if total_pred else 0.0
+        micro_r = total_tp / total_gt if total_gt else 0.0
+        micro_f1 = (2 * micro_p * micro_r / (micro_p + micro_r)) if (micro_p + micro_r) else 0.0
+        nonzero_gt = df[df["gt_count"] > 0]
+        count_mape = float((nonzero_gt["count_err"].abs() / nonzero_gt["gt_count"]).mean() * 100.0) if not nonzero_gt.empty else 0.0
+        summary.update({
+            "iou_thresh": use_iou,
+            "mask_connectivity": connectivity,
+            "gt_total_count": total_gt,
+            "pred_total_count": total_pred,
+            "count_mae": float(df["count_err"].abs().mean()),
+            "count_mape_pct": count_mape,
+            "inst_tp": total_tp, "inst_fp": total_fp, "inst_fn": total_fn,
+            "inst_precision_macro": float(df["inst_precision"].mean()),
+            "inst_recall_macro": float(df["inst_recall"].mean()),
+            "inst_f1_macro": float(df["inst_f1"].mean()),
+            "inst_precision_micro": micro_p, "inst_recall_micro": micro_r, "inst_f1_micro": micro_f1,
+        })
+
+    if do_psd:
+        pred_arr, gt_arr = np.asarray(pred_ecds, dtype=np.float64), np.asarray(gt_ecds, dtype=np.float64)
+        st_pred, st_gt = compute_size_stats(pred_arr), compute_size_stats(gt_arr)
+        ks_res = stats.ks_2samp(pred_arr, gt_arr) if (pred_arr.size and gt_arr.size) else None
+        norm_ks = compute_norm_ks(pred_arr, gt_arr)
+        rep_std = float(np.std(per_img_d50, ddof=1)) if len(per_img_d50) > 1 else None
+        rep_mean = float(np.mean(per_img_d50)) if len(per_img_d50) > 1 else None
+        rep_cv = (rep_std / rep_mean * 100.0) if (rep_std is not None and rep_mean and rep_mean > 0) else None
+        span_err = (st_pred["span"] - st_gt["span"]) if (st_pred["span"] is not None and st_gt["span"] is not None) else None
+        cv_err = (st_pred["cv"] - st_gt["cv"]) if (st_pred["cv"] is not None and st_gt["cv"] is not None) else None
+
+        if not do_instance:
+            summary.update({
+                "gt_total_count": st_gt["count"],
+                "pred_raw_count": raw_pred_total,
+                "pred_total_count": st_pred["count"],
+                "retention_rate": round(st_pred["count"] / raw_pred_total, 4) if raw_pred_total > 0 else 0.0,
+            })
+        summary.update({
+            "gt_psd": st_gt, "pred_psd": st_pred,
+            "d10_rel_err_pct": _rel_err_pct(st_pred["d10"], st_gt["d10"]),
+            "d50_rel_err_pct": _rel_err_pct(st_pred["d50"], st_gt["d50"]),
+            "d90_rel_err_pct": _rel_err_pct(st_pred["d90"], st_gt["d90"]),
+            "mean_rel_err_pct": _rel_err_pct(st_pred["mean"], st_gt["mean"]),
+            "span_err": span_err, "cv_err": cv_err,
+            "ks_statistic": float(ks_res.statistic) if ks_res is not None else None,
+            "ks_pvalue": float(ks_res.pvalue) if ks_res is not None else None,
+            "norm_ks_statistic": norm_ks,
+            "rep_d50_std": rep_std, "rep_d50_cv_pct": rep_cv,
+        })
+        save_psd_comparison(pred_arr, gt_arr, st_pred, st_gt, summary["ks_statistic"], unit, out_root / "psd_comparison.png", title=f"{name} | {tag} Evaluation (n_imgs={len(df)})")
+
+    (out_root / "eval_summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    parts = [f"[{name}] eval ({tag}, {len(df)} imgs, visuals={visuals_saved}) -> {out_root}"]
+    if do_pixel:
+        parts.append(f"  Pixel IoU={summary['pixel_iou_mean']:.4f}, Dice={summary['pixel_dice_mean']:.4f}")
+    if do_instance:
+        parts.append(
+            f"  Count GT={summary['gt_total_count']} vs Pred={summary['pred_total_count']} (MAE={summary['count_mae']:.1f}, MAPE={summary['count_mape_pct']:.1f}%) | "
+            f"Inst@{use_iou:.2f} Macro P={summary['inst_precision_macro']:.3f} R={summary['inst_recall_macro']:.3f} F1={summary['inst_f1_macro']:.3f}"
+        )
+    if do_psd:
+        parts.append(
+            f"  PSD D50 GT={summary['gt_psd']['d50']:.2f} vs Pred={summary['pred_psd']['d50']:.2f} {unit} ({summary['d50_rel_err_pct']:+.1f}%) | "
+            f"Span GT={summary['gt_psd']['span']:.3f} vs Pred={summary['pred_psd']['span']:.3f} | NormKS={summary['norm_ks_statistic']:.4f}"
+        )
+    print("\n".join(parts))
     return summary
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Evaluate instance predictions against GT masks.")
+    parser = argparse.ArgumentParser(description="Configurable quantitative evaluation (pixel / instance / PSD).")
     parser.add_argument("config", type=Path, help="Path to dataset config JSON.")
     parser.add_argument("--seg-method", default=None, help="Binary mask method name.")
     parser.add_argument("--sep-method", default=None, help="Instance separation method name.")
     parser.add_argument("--input", type=Path, default=None, help="Override uint16 label directory.")
     parser.add_argument("--gt-dir", type=Path, default=None, help="Override GT mask directory.")
     parser.add_argument("--out", type=Path, default=None, help="Output directory (default: outputs/<name>/eval/<seg>__<sep>).")
-    parser.add_argument("--iou-thresh", type=float, default=0.5, help="Instance matching IoU threshold.")
-    parser.add_argument("--no-visual", action="store_true", help="Skip saving per-image error visual overlays.")
+    parser.add_argument("--iou-thresh", type=float, default=None, help="Override instance matching IoU threshold.")
+    parser.add_argument("--no-visual", action="store_true", default=None, help="Skip saving per-image error visual overlays.")
     parser.add_argument("--limit", type=int, default=None, help="Evaluate at most N images.")
     args = parser.parse_args()
-    run_evaluate(args.config, seg_method=args.seg_method, sep_method=args.sep_method, input_dir=args.input, gt_dir=args.gt_dir, out_dir=args.out, iou_thresh=args.iou_thresh, save_visuals=not args.no_visual, limit=args.limit)
+    save_visuals = False if args.no_visual else None
+    run_evaluate(
+        args.config,
+        seg_method=args.seg_method,
+        sep_method=args.sep_method,
+        input_dir=args.input,
+        gt_dir=args.gt_dir,
+        out_dir=args.out,
+        iou_thresh=args.iou_thresh,
+        save_visuals=save_visuals,
+        limit=args.limit,
+    )
     return 0
 
 
