@@ -27,6 +27,7 @@ from pipeline.measure import choose_ecd_column, compute_size_stats, filter_parti
 from run import run_pipeline
 from utils.dataset import build_stem_map, list_images, load_dataset_config, stage_dir
 from utils.image_io import load_label_png
+from utils.viz import THEME, annotate_pill, plot_accent_line, style_axes, style_right_axes
 
 DEFAULT_FILTER_PRESETS: list[dict[str, Any]] = [
     {"name": "all", "exclude_border": False, "min_area_px": 0, "min_solidity": 0.0, "min_circularity": 0.0},
@@ -229,100 +230,120 @@ def _save_chart(
     unit: str,
     dst_path: Path,
 ) -> None:
-    """Plot 3-panel PSD and filter trajectory chart."""
-    fig, axes = plt.subplots(1, 3, figsize=(15.5, 4.8), dpi=150)
+    """Plot 3-panel PSD and filter trajectory chart in warm orange DeepSeek style."""
+    fig, axes = plt.subplots(1, 3, figsize=(16.0, 5.0), dpi=150)
+    fig.patch.set_facecolor("white")
     presets = df["preset"].tolist()
     mid_preset = presets[len(presets) // 2] if len(presets) > 2 else presets[-1]
     first_preset = presets[0]
 
     # Panel 1: Cumulative PSD comparison
     ax = axes[0]
+    style_axes(ax, grid_axis="y")
     if gt_mode == "mask":
         curves = [
-            (f"GT ({first_preset})", arrays[first_preset][1], "#1f2937", "--"),
-            (f"GT ({mid_preset})", arrays[mid_preset][1], "#059669", "-"),
-            (f"Pred ({first_preset})", arrays[first_preset][0], "#ef4444", "--"),
-            (f"Pred ({mid_preset})", arrays[mid_preset][0], "#2563eb", "-"),
+            (f"GT ({first_preset})", arrays[first_preset][1], THEME["ink_muted"], "--", 1.7),
+            (f"GT ({mid_preset})", arrays[mid_preset][1], THEME["ink"], "-", 2.1),
+            (f"Pred ({first_preset})", arrays[first_preset][0], THEME["orange_soft"], "--", 1.9),
+            (f"Pred ({mid_preset})", arrays[mid_preset][0], THEME["orange_deep"], "-", 2.2),
         ]
     elif gt_mode == "size_gt":
         curves = [
-            ("Size GT (amodal)", arrays[first_preset][1], "#059669", "--"),
-            (f"Pred ({first_preset})", arrays[first_preset][0], "#ef4444", ":"),
-            (f"Pred ({mid_preset})", arrays[mid_preset][0], "#2563eb", "-"),
+            ("Size GT (amodal)", arrays[first_preset][1], THEME["ink"], "--", 2.0),
+            (f"Pred ({first_preset})", arrays[first_preset][0], THEME["orange_soft"], ":", 2.0),
+            (f"Pred ({mid_preset})", arrays[mid_preset][0], THEME["orange_deep"], "-", 2.2),
         ]
     else:
         curves = [
-            (f"Pred ({first_preset})", arrays[first_preset][0], "#ef4444", "--"),
-            (f"Pred ({mid_preset})", arrays[mid_preset][0], "#2563eb", "-"),
+            (f"Pred ({first_preset})", arrays[first_preset][0], THEME["orange_soft"], "--", 1.9),
+            (f"Pred ({mid_preset})", arrays[mid_preset][0], THEME["orange_deep"], "-", 2.2),
         ]
 
     all_p = arrays[first_preset][0]
     xlim_hi = max(float(np.percentile(all_p, 98)) * 1.1, 10.0) if all_p.size else 100.0
-    for label, vals, col, ls in curves:
+    for label, vals, col, ls, lw in curves:
         if vals is None or vals.size == 0:
             continue
         s = np.sort(vals)
         cdf = np.arange(1, s.size + 1) / s.size * 100.0
-        ax.plot(s, cdf, color=col, linestyle=ls, linewidth=1.8, label=f"{label}: {float(np.median(vals)):.1f} {unit}")
-    ax.axhline(50.0, color="#9ca3af", linestyle=":", linewidth=1.0)
+        ax.plot(s, cdf, color=col, linestyle=ls, linewidth=lw, label=f"{label}: {float(np.median(vals)):.1f} {unit}")
+    ax.axhline(50.0, color=THEME["divider"], linestyle=":", linewidth=1.1)
     ax.set_xlim(0, xlim_hi)
-    ax.set_xlabel(f"ECD ({unit})", fontsize=10)
-    ax.set_ylabel("Cumulative (%)", fontsize=10)
-    ax.set_title(f"Cumulative PSD ({first_preset} vs {mid_preset})", fontsize=10.5)
-    ax.legend(fontsize=8, loc="lower right")
-    ax.grid(alpha=0.35, linestyle=":")
+    ax.set_xlabel(f"ECD ({unit})", fontsize=10, color=THEME["ink"])
+    ax.set_ylabel("Cumulative (%)", fontsize=10, color=THEME["ink"])
+    ax.set_title(f"Cumulative PSD ({first_preset} vs {mid_preset})", fontsize=10.5, color=THEME["ink"])
+    ax.legend(fontsize=8.0, loc="lower right", frameon=False)
 
     # Panel 2: D50 trajectory across presets
     ax = axes[1]
+    style_axes(ax, grid_axis="y")
     x = np.arange(len(df))
     if gt_mode != "none":
-        ax.plot(x, df["gt_d50"], marker="o", linewidth=2.0, color="#059669", label="GT D50")
+        plot_accent_line(ax, x, df["gt_d50"], label="GT D50", color=THEME["ink"], marker="D")
         for xi, gv in zip(x, df["gt_d50"]):
-            ax.annotate(f"{gv:.1f}", (xi, gv), textcoords="offset points", xytext=(0, -13), ha="center", fontsize=8, color="#065f46")
-    ax.plot(x, df["pred_d50"], marker="s", linewidth=2.0, color="#2563eb", label="Pred D50")
+            annotate_pill(ax, xi, gv, f"{gv:.1f}", xytext=(0, -14), fontsize=7.8, color=THEME["ink"])
+    plot_accent_line(ax, x, df["pred_d50"], label="Pred D50", color=THEME["orange_deep"], marker="o")
     for xi, pv in zip(x, df["pred_d50"]):
-        ax.annotate(f"{pv:.1f}", (xi, pv), textcoords="offset points", xytext=(0, 7), ha="center", fontsize=8, color="#1e40af")
+        annotate_pill(ax, xi, pv, f"{pv:.1f}", xytext=(0, 12), fontsize=7.8, color=THEME["orange_dark"])
     ax.set_xticks(x)
-    ax.set_xticklabels(presets, rotation=18, ha="right", fontsize=9)
-    ax.set_ylabel(f"D50 ({unit})", fontsize=10)
-    lo = float(df[["gt_d50", "pred_d50"]].min().min()) * 0.85 if gt_mode != "none" else float(df["pred_d50"].min()) * 0.85
-    hi = float(df[["gt_d50", "pred_d50"]].max().max()) * 1.12 if gt_mode != "none" else float(df["pred_d50"].max()) * 1.12
+    ax.set_xticklabels(presets, rotation=18, ha="right", fontsize=9, color=THEME["ink"])
+    ax.set_ylabel(f"D50 ({unit})", fontsize=10, color=THEME["ink"])
+    lo = float(df[["gt_d50", "pred_d50"]].min().min()) * 0.84 if gt_mode != "none" else float(df["pred_d50"].min()) * 0.84
+    hi = float(df[["gt_d50", "pred_d50"]].max().max()) * 1.14 if gt_mode != "none" else float(df["pred_d50"].max()) * 1.14
     ax.set_ylim(lo, hi)
-    ax.set_title("D50 Shift Under Quality Gating", fontsize=10.5)
-    ax.legend(fontsize=8.5, loc="best")
-    ax.grid(alpha=0.35, linestyle=":")
+    ax.set_title("D50 Shift Under Quality Gating", fontsize=10.5, color=THEME["ink"])
+    ax.legend(fontsize=8.5, loc="center right", frameon=False)
 
-    # Panel 3: Error + Retention (or Span + Retention if unlabeled)
+    # Panel 3: Error + Retention (DeepSeek-style orange ramp bars + accent diamond line)
     ax = axes[2]
+    style_axes(ax, dual_right=True, grid_axis="y")
+    ax2 = ax.twinx()
+    style_right_axes(ax2)
+    ramp = [THEME["orange_pale"], THEME["orange_soft"], THEME["orange_mid"], THEME["orange_deep"], THEME["orange_deep"]]
+    bar_colors = [ramp[min(i, len(ramp) - 1)] for i in range(len(df))]
+
     if gt_mode != "none":
         abs_err = df["d50_rel_err_pct"].abs()
-        bars = ax.bar(x, abs_err, width=0.5, color="#3b82f6", alpha=0.75, label="|D50 Rel%|")
-        for bar, ret_p in zip(bars, df["pred_ret_pct"]):
+        best_idx = int(np.argmin(abs_err.to_numpy(dtype=np.float64)))
+        bars = ax.bar(x, abs_err, width=0.52, color=bar_colors, edgecolor="white", linewidth=0.8, label="|D50 Rel%|")
+        bars[best_idx].set_hatch("////")
+        bars[best_idx].set_edgecolor("white")
+        for idx, (bar, ret_p) in enumerate(zip(bars, df["pred_ret_pct"])):
             h = bar.get_height()
-            ax.text(bar.get_x() + bar.get_width() / 2, h + max(float(abs_err.max()) * 0.02, 0.3), f"{h:.1f}%\n({ret_p:.0f}%)", ha="center", va="bottom", fontsize=7.5, color="#1e3a8a")
-        ax.set_ylabel("|D50 Rel%| (%)", fontsize=10, color="#1d4ed8")
-        ax.set_ylim(0, max(float(abs_err.max()) * 1.28, 5.0))
-        ax2 = ax.twinx()
-        ax2.plot(x, df["norm_ks"], marker="D", color="#dc2626", linewidth=1.8, label="Norm KS")
-        ax2.set_ylabel("Norm KS Statistic", fontsize=10, color="#dc2626")
-        ax2.set_ylim(0, max(float(df["norm_ks"].max()) * 1.35, 0.1))
+            ax.text(
+                bar.get_x() + bar.get_width() / 2,
+                h + max(float(abs_err.max()) * 0.025, 0.35),
+                f"{h:.1f}%\n({ret_p:.0f}%)",
+                ha="center",
+                va="bottom",
+                fontsize=7.6,
+                fontweight="bold" if idx == best_idx else "normal",
+                color=THEME["ink"],
+            )
+        ax.set_ylabel("|D50 Rel%| (%)", fontsize=10, color=THEME["orange_deep"])
+        ax.tick_params(axis="y", colors=THEME["orange_deep"])
+        ax.set_ylim(0, max(float(abs_err.max()) * 1.32, 5.0))
+
+        plot_accent_line(ax2, x, df["norm_ks"], label="Norm KS", color=THEME["ink"], marker="D")
+        for xi, nv in zip(x, df["norm_ks"]):
+            annotate_pill(ax2, xi, nv, f"{nv:.3f}", xytext=(0, -14), fontsize=7.5)
+        ax2.set_ylabel("Norm KS Statistic", fontsize=10, color=THEME["ink"])
+        ax2.set_ylim(0, max(float(df["norm_ks"].max()) * 1.52, 0.1))
         h1, l1 = ax.get_legend_handles_labels()
         h2, l2 = ax2.get_legend_handles_labels()
-        ax.legend(h1 + h2, l1 + l2, fontsize=8, loc="upper right")
-        ax.set_title("PSD Error & Retention", fontsize=10.5)
+        ax.legend(h1 + h2, l1 + l2, fontsize=8.2, loc="upper right", frameon=False)
+        ax.set_title("PSD Error & Retention", fontsize=10.5, color=THEME["ink"])
     else:
-        ax.bar(x, df["pred_ret_pct"], width=0.5, color="#3b82f6", alpha=0.75, label="Retention %")
-        ax.set_ylabel("Retention (%)", fontsize=10, color="#1d4ed8")
-        ax.set_ylim(0, 115)
-        ax2 = ax.twinx()
-        ax2.plot(x, df["pred_span"], marker="D", color="#dc2626", linewidth=1.8, label="Pred Span")
-        ax2.set_ylabel("Span", fontsize=10, color="#dc2626")
-        ax.set_title("Retention & Span Shift", fontsize=10.5)
+        bars = ax.bar(x, df["pred_ret_pct"], width=0.52, color=bar_colors, edgecolor="white", linewidth=0.8, label="Retention %")
+        ax.set_ylabel("Retention (%)", fontsize=10, color=THEME["orange_deep"])
+        ax.set_ylim(0, 118)
+        plot_accent_line(ax2, x, df["pred_span"], label="Pred Span", color=THEME["ink"], marker="D")
+        ax2.set_ylabel("Span", fontsize=10, color=THEME["ink"])
+        ax.set_title("Retention & Span Shift", fontsize=10.5, color=THEME["ink"])
     ax.set_xticks(x)
-    ax.set_xticklabels(presets, rotation=18, ha="right", fontsize=9)
-    ax.grid(axis="y", alpha=0.35, linestyle=":")
+    ax.set_xticklabels(presets, rotation=18, ha="right", fontsize=9, color=THEME["ink"])
 
-    fig.suptitle(f"{dataset} Complete-Particle Filter Study ({tag}, mode={gt_mode})", fontsize=12)
+    fig.suptitle(f"{dataset} Complete-Particle Filter Study ({tag}, gt={gt_mode})", fontsize=12, color=THEME["ink"])
     fig.tight_layout()
     dst_path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(dst_path, bbox_inches="tight")

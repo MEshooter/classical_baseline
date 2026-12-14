@@ -26,6 +26,7 @@ from pipeline.evaluate import (
 from pipeline.measure import choose_ecd_column, compute_size_stats, filter_particles, measure_labels
 from run import run_pipeline
 from utils.dataset import build_stem_map, list_images, load_suite_config, stage_dir
+from utils.viz import THEME, plot_accent_line, style_axes
 
 
 def _normalize_regimes(raw: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
@@ -240,8 +241,9 @@ def _save_chart(
     suite_name: str,
     dst_path: Path,
 ) -> None:
-    """Plot 2x2 suite summary figure."""
-    fig, axes = plt.subplots(2, 2, figsize=(12.8, 9.6), dpi=150)
+    """Plot 2x2 suite summary figure in warm orange DeepSeek style."""
+    fig, axes = plt.subplots(2, 2, figsize=(13.0, 9.8), dpi=150)
+    fig.patch.set_facecolor("white")
     primary = regimes[1]["name"] if len(regimes) > 1 else regimes[0]["name"]
     raw_name = regimes[0]["name"]
     raw_df = df[df["regime"] == raw_name]
@@ -249,80 +251,95 @@ def _save_chart(
 
     # 1. Cross-subset D50 correlation
     ax = axes[0, 0]
+    style_axes(ax, grid_axis="both")
     g_d50 = raw_df["gt_d50"].to_numpy(float)
     r_d50 = raw_df["pred_d50"].to_numpy(float)
     p_d50 = pri_df["pred_d50"].to_numpy(float)
     lo = min(g_d50.min(), r_d50.min(), p_d50.min()) * 0.92
     hi = max(g_d50.max(), r_d50.max(), p_d50.max()) * 1.06
-    ax.plot([lo, hi], [lo, hi], "--", color="#6b7280", linewidth=1.2, label="1:1 (y = x)")
+    ax.plot([lo, hi], [lo, hi], "--", color=THEME["ink_muted"], linewidth=1.3, label="1:1 (y = x)")
     r2_r = cross[raw_name]["correlations"].get("d50", {}).get("r2")
     r2_p = cross[primary]["correlations"].get("d50", {}).get("r2")
-    ax.scatter(g_d50, r_d50, color="#ef4444", marker="o", s=55, label=f"{raw_name} (R2={r2_r:.3f})" if r2_r else raw_name)
+    ax.scatter(
+        g_d50, r_d50, color=THEME["orange_soft"], edgecolor=THEME["orange_deep"],
+        linewidth=0.9, marker="o", s=64, label=f"{raw_name} (R2={r2_r:.3f})" if r2_r else raw_name, zorder=3,
+    )
     if primary != raw_name:
-        ax.scatter(g_d50, p_d50, color="#2563eb", marker="s", s=55, label=f"{primary} (R2={r2_p:.3f})" if r2_p else primary)
-    for sid, gx, py in zip(pri_df["short_id"], g_d50, p_d50):
-        ax.annotate(sid, (gx, py), textcoords="offset points", xytext=(5, 4), fontsize=8.5, color="#1e3a8a")
+        ax.scatter(
+            g_d50, p_d50, color=THEME["orange_deep"], edgecolor="white",
+            linewidth=1.0, marker="s", s=72, label=f"{primary} (R2={r2_p:.3f})" if r2_p else primary, zorder=4,
+        )
+    offsets = [(7, -4), (-11, 5), (7, -6), (7, 4)]
+    for i, (sid, gx, py) in enumerate(zip(pri_df["short_id"], g_d50, p_d50)):
+        ox, oy = offsets[i % len(offsets)]
+        ax.annotate(sid, (gx, py), textcoords="offset points", xytext=(ox, oy), fontsize=8.5, fontweight="bold", color=THEME["ink"])
     ax.set_xlim(lo, hi)
     ax.set_ylim(lo, hi)
-    ax.set_xlabel(f"GT D50 ({unit})", fontsize=10)
-    ax.set_ylabel(f"Pred D50 ({unit})", fontsize=10)
-    ax.set_title("Cross-Subset D50 Sensitivity", fontsize=11)
-    ax.legend(fontsize=8.5, loc="upper left")
-    ax.grid(alpha=0.35, linestyle=":")
+    ax.set_xlabel(f"GT D50 ({unit})", fontsize=10, color=THEME["ink"])
+    ax.set_ylabel(f"Pred D50 ({unit})", fontsize=10, color=THEME["ink"])
+    ax.set_title("Cross-Subset D50 Sensitivity", fontsize=11, color=THEME["ink"])
+    ax.legend(fontsize=8.5, loc="upper left", frameon=False)
 
-    # 2. Cross-subset Span grouped bars
+    # 2. Cross-subset Span grouped bars (DeepSeek hatched accent style)
     ax = axes[0, 1]
+    style_axes(ax, grid_axis="y")
     x = np.arange(len(raw_df))
     w = 0.26 if primary != raw_name else 0.36
-    ax.bar(x - w, raw_df["gt_span"], width=w, color="#10b981", label="GT")
-    ax.bar(x, raw_df["pred_span"], width=w, color="#f87171", label=raw_name)
+    ax.bar(x - w, raw_df["gt_span"], width=w, color=THEME["gray_bar"], edgecolor=THEME["gray_edge"], linewidth=0.6, label="GT")
+    ax.bar(x, raw_df["pred_span"], width=w, color=THEME["orange_soft"], edgecolor="white", linewidth=0.6, label=raw_name)
     if primary != raw_name:
-        ax.bar(x + w, pri_df["pred_span"], width=w, color="#3b82f6", label=primary)
+        ax.bar(x + w, pri_df["pred_span"], width=w, color=THEME["orange_deep"], hatch="////", edgecolor="white", linewidth=0.7, label=primary)
     ax.set_xticks(x)
-    ax.set_xticklabels(raw_df["short_id"].tolist(), fontsize=9.5)
-    ax.set_ylabel("Span = (D90 - D10) / D50", fontsize=10)
-    ax.set_title("Scale-Free PSD Width (Span) Across Subsets", fontsize=11)
-    ax.legend(fontsize=8.5)
-    ax.grid(axis="y", alpha=0.35, linestyle=":")
+    ax.set_xticklabels(raw_df["short_id"].tolist(), fontsize=9.5, color=THEME["ink"])
+    ax.set_ylabel("Span = (D90 - D10) / D50", fontsize=10, color=THEME["ink"])
+    ax.set_title("Scale-Free PSD Width (Span) Across Subsets", fontsize=11, color=THEME["ink"], pad=24)
+    ax.legend(fontsize=8.5, loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=3, frameon=False)
 
     # 3. Normalized CDF for narrowest vs widest GT subset
     ax = axes[1, 0]
+    style_axes(ax, grid_axis="both")
     ordered = raw_df.sort_values("gt_span")["subset"].tolist()
     pick = [ordered[0], ordered[-1]] if len(ordered) >= 2 else ordered
-    palettes = [("#111827", "#fdba74", "#7c3aed"), ("#065f46", "#fca5a5", "#1d4ed8")]
+    palettes = [
+        (THEME["ink"], THEME["orange_soft"], THEME["orange_deep"]),
+        (THEME["ink_muted"], THEME["orange_pale"], THEME["orange_dark"]),
+    ]
     for sub_name, (c_gt, c_raw, c_pri) in zip(pick, palettes):
         gt_a, regs = subset_arrays[sub_name]
         short = sub_name.split("-")[0]
-        for label, arr, col, ls in [("GT", gt_a, c_gt, "--"), (raw_name, regs[raw_name], c_raw, ":"), (primary, regs[primary], c_pri, "-")]:
+        for label, arr, col, ls, lw in [
+            ("GT", gt_a, c_gt, "--", 1.9),
+            (raw_name, regs[raw_name], c_raw, ":", 1.8),
+            (primary, regs[primary], c_pri, "-", 2.1),
+        ]:
             if label == raw_name and primary == raw_name:
                 continue
             if arr.size == 0:
                 continue
             s = np.sort(arr / np.median(arr))
-            ax.plot(s, np.arange(1, s.size + 1) / s.size * 100.0, color=col, linestyle=ls, linewidth=1.7, label=f"{short} {label}")
+            ax.plot(s, np.arange(1, s.size + 1) / s.size * 100.0, color=col, linestyle=ls, linewidth=lw, label=f"{short} {label}")
     ax.set_xlim(0.2, 2.5)
-    ax.set_xlabel("Normalized Diameter (D / D50)", fontsize=10)
-    ax.set_ylabel("Cumulative (%)", fontsize=10)
-    ax.set_title("Normalized PSD Shape (Narrowest vs Widest Subset)", fontsize=11)
-    ax.legend(fontsize=8, loc="lower right")
-    ax.grid(alpha=0.35, linestyle=":")
+    ax.set_xlabel("Normalized Diameter (D / D50)", fontsize=10, color=THEME["ink"])
+    ax.set_ylabel("Cumulative (%)", fontsize=10, color=THEME["ink"])
+    ax.set_title("Normalized PSD Shape (Narrowest vs Widest Subset)", fontsize=11, color=THEME["ink"])
+    ax.legend(fontsize=8.0, loc="lower right", frameon=False)
 
     # 4. Sample-size convergence on first subset
     ax = axes[1, 1]
+    style_axes(ax, grid_axis="y")
     ns = [c["n_images"] for c in conv]
     means = np.array([c["boot_mean"] for c in conv])
     stds = np.array([c["boot_std"] for c in conv])
-    ax.plot(ns, [c["cum_d50"] for c in conv], marker="o", color="#2563eb", linewidth=1.8, label=f"Cumulative {primary} D50")
-    ax.fill_between(ns, means - stds, means + stds, color="#93c5fd", alpha=0.45, label="Bootstrap ±1 Std")
+    ax.fill_between(ns, means - stds, means + stds, color=THEME["orange_pale"], alpha=0.75, label="Bootstrap ±1 Std")
+    plot_accent_line(ax, ns, [c["cum_d50"] for c in conv], label=f"Cumulative {primary} D50", color=THEME["orange_deep"], marker="o")
     if conv and conv[0]["gt_d50"] is not None:
-        ax.axhline(conv[0]["gt_d50"], color="#059669", linestyle="--", linewidth=1.4, label=f"GT D50 ({conv[0]['gt_d50']:.2f} {unit})")
-    ax.set_xlabel("Number of Images Sampled (First Subset)", fontsize=10)
-    ax.set_ylabel(f"D50 ({unit})", fontsize=10)
-    ax.set_title("Sampling Convergence & Repeatability", fontsize=11)
-    ax.legend(fontsize=8.5, loc="best")
-    ax.grid(alpha=0.35, linestyle=":")
+        ax.axhline(conv[0]["gt_d50"], color=THEME["ink"], linestyle="--", linewidth=1.5, label=f"GT D50 ({conv[0]['gt_d50']:.2f} {unit})")
+    ax.set_xlabel("Number of Images Sampled (First Subset)", fontsize=10, color=THEME["ink"])
+    ax.set_ylabel(f"D50 ({unit})", fontsize=10, color=THEME["ink"])
+    ax.set_title("Sampling Convergence & Repeatability", fontsize=11, color=THEME["ink"])
+    ax.legend(fontsize=8.5, loc="best", frameon=False)
 
-    fig.suptitle(f"{suite_name} Multi-Subset Batch Evaluation ({len(raw_df)} subsets)", fontsize=13)
+    fig.suptitle(f"{suite_name} Multi-Subset Batch Evaluation ({len(raw_df)} subsets)", fontsize=13, color=THEME["ink"])
     fig.tight_layout()
     dst_path.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(dst_path, bbox_inches="tight")
