@@ -247,3 +247,52 @@ def save_psd_comparison(
     fig.tight_layout()
     fig.savefig(dst, bbox_inches="tight")
     plt.close(fig)
+
+
+def save_eval_overlay(
+    gray: np.ndarray | None,
+    pred_lbl: np.ndarray,
+    gt_lbl: np.ndarray,
+    matched_pred_ids: set[int],
+    matched_gt_ids: set[int],
+    metrics_text: str,
+    dst_path: str | Path,
+) -> None:
+    """Save 1:1 error overlay: Green=TP, Red=FP (over/under-split), Yellow=FN (missed/unsplit GT)."""
+    dst = Path(dst_path)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    h, w = pred_lbl.shape
+    base = (
+        np.stack([gray, gray, gray], axis=-1).astype(np.float32)
+        if gray is not None and gray.shape == pred_lbl.shape
+        else np.zeros((h, w, 3), dtype=np.float32)
+    )
+
+    tp_mask = np.isin(pred_lbl, list(matched_pred_ids)) if matched_pred_ids else np.zeros((h, w), dtype=bool)
+    fp_mask = (pred_lbl > 0) & ~tp_mask
+    fn_mask = (gt_lbl > 0) & ~(np.isin(gt_lbl, list(matched_gt_ids)) if matched_gt_ids else False)
+
+    green = np.array([34, 197, 94], dtype=np.float32)
+    red = np.array([239, 68, 68], dtype=np.float32)
+    yellow = np.array([250, 204, 21], dtype=np.float32)
+
+    out = base.copy()
+    missed_bg = fn_mask & (pred_lbl == 0)
+    out[missed_bg] = 0.65 * out[missed_bg] + 0.35 * yellow
+    out[tp_mask] = 0.75 * out[tp_mask] + 0.25 * green
+    out[fp_mask] = 0.72 * out[fp_mask] + 0.28 * red
+    out_u8 = np.clip(out, 0, 255).astype(np.uint8)
+
+    if tp_mask.any():
+        out_u8[segmentation.find_boundaries(np.where(tp_mask, pred_lbl, 0), mode="inner")] = [34, 197, 94]
+    if fp_mask.any():
+        out_u8[segmentation.find_boundaries(np.where(fp_mask, pred_lbl, 0), mode="inner")] = [239, 68, 68]
+    if fn_mask.any():
+        out_u8[segmentation.find_boundaries(np.where(fn_mask, gt_lbl, 0), mode="inner")] = [250, 204, 21]
+
+    font, scale = cv2.FONT_HERSHEY_SIMPLEX, 0.48
+    (tw, th), _ = cv2.getTextSize(metrics_text, font, scale, 1)
+    bx2, by2 = min(w - 1, tw + 18), min(h - 1, th + 16)
+    out_u8[4:by2, 4:bx2] = (out_u8[4:by2, 4:bx2].astype(np.float32) * 0.35).astype(np.uint8)
+    cv2.putText(out_u8, metrics_text, (10, th + 9), font, scale, (255, 255, 255), 1, cv2.LINE_AA)
+    Image.fromarray(out_u8).save(dst)

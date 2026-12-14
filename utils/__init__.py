@@ -23,6 +23,7 @@ from utils.image_io import (
 from utils.viz import (
     render_instance_overlay,
     render_mask_overlay,
+    save_eval_overlay,
     save_grid,
     save_numbered_overlay,
     save_psd_comparison,
@@ -48,6 +49,7 @@ __all__ = [
     "save_label_png",
     "render_instance_overlay",
     "render_mask_overlay",
+    "save_eval_overlay",
     "save_grid",
     "save_numbered_overlay",
     "save_psd_comparison",

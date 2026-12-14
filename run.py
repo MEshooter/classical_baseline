@@ -66,6 +66,7 @@ def run_pipeline(
                 config_path,
                 seg_method=seg_method,
                 sep_method=sep_method,
+                save_visuals=not no_overlay,
                 limit=limit,
             )
 
