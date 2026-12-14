@@ -301,8 +301,8 @@ def _save_chart(
     ordered = raw_df.sort_values("gt_span")["subset"].tolist()
     pick = [ordered[0], ordered[-1]] if len(ordered) >= 2 else ordered
     palettes = [
-        (THEME["ink"], THEME["orange_soft"], THEME["orange_deep"]),
-        (THEME["ink_muted"], THEME["orange_pale"], THEME["orange_dark"]),
+        (THEME["line_gray"], THEME["orange_soft"], THEME["orange_deep"]),
+        (THEME["gray_edge"], THEME["orange_pale"], THEME["orange_dark"]),
     ]
     for sub_name, (c_gt, c_raw, c_pri) in zip(pick, palettes):
         gt_a, regs = subset_arrays[sub_name]
@@ -333,7 +333,7 @@ def _save_chart(
     ax.fill_between(ns, means - stds, means + stds, color=THEME["orange_pale"], alpha=0.75, label="Bootstrap ±1 Std")
     plot_accent_line(ax, ns, [c["cum_d50"] for c in conv], label=f"Cumulative {primary} D50", color=THEME["orange_deep"], marker="o")
     if conv and conv[0]["gt_d50"] is not None:
-        ax.axhline(conv[0]["gt_d50"], color=THEME["ink"], linestyle="--", linewidth=1.5, label=f"GT D50 ({conv[0]['gt_d50']:.2f} {unit})")
+        ax.axhline(conv[0]["gt_d50"], color=THEME["line_gray"], linestyle="--", linewidth=1.5, label=f"GT D50 ({conv[0]['gt_d50']:.2f} {unit})")
     ax.set_xlabel("Number of Images Sampled (First Subset)", fontsize=10, color=THEME["ink"])
     ax.set_ylabel(f"D50 ({unit})", fontsize=10, color=THEME["ink"])
     ax.set_title("Sampling Convergence & Repeatability", fontsize=11, color=THEME["ink"])

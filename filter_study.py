@@ -242,14 +242,14 @@ def _save_chart(
     style_axes(ax, grid_axis="y")
     if gt_mode == "mask":
         curves = [
-            (f"GT ({first_preset})", arrays[first_preset][1], THEME["ink_muted"], "--", 1.7),
-            (f"GT ({mid_preset})", arrays[mid_preset][1], THEME["ink"], "-", 2.1),
+            (f"GT ({first_preset})", arrays[first_preset][1], THEME["gray_edge"], "--", 1.7),
+            (f"GT ({mid_preset})", arrays[mid_preset][1], THEME["line_gray"], "-", 2.1),
             (f"Pred ({first_preset})", arrays[first_preset][0], THEME["orange_soft"], "--", 1.9),
             (f"Pred ({mid_preset})", arrays[mid_preset][0], THEME["orange_deep"], "-", 2.2),
         ]
     elif gt_mode == "size_gt":
         curves = [
-            ("Size GT (amodal)", arrays[first_preset][1], THEME["ink"], "--", 2.0),
+            ("Size GT (amodal)", arrays[first_preset][1], THEME["line_gray"], "--", 2.0),
             (f"Pred ({first_preset})", arrays[first_preset][0], THEME["orange_soft"], ":", 2.0),
             (f"Pred ({mid_preset})", arrays[mid_preset][0], THEME["orange_deep"], "-", 2.2),
         ]
@@ -279,9 +279,9 @@ def _save_chart(
     style_axes(ax, grid_axis="y")
     x = np.arange(len(df))
     if gt_mode != "none":
-        plot_accent_line(ax, x, df["gt_d50"], label="GT D50", color=THEME["ink"], marker="D")
+        plot_accent_line(ax, x, df["gt_d50"], label="GT D50", color=THEME["line_gray"], marker="D")
         for xi, gv in zip(x, df["gt_d50"]):
-            annotate_pill(ax, xi, gv, f"{gv:.1f}", xytext=(0, -14), fontsize=7.8, color=THEME["ink"])
+            annotate_pill(ax, xi, gv, f"{gv:.1f}", xytext=(0, -14), fontsize=7.8, color=THEME["line_gray"])
     plot_accent_line(ax, x, df["pred_d50"], label="Pred D50", color=THEME["orange_deep"], marker="o")
     for xi, pv in zip(x, df["pred_d50"]):
         annotate_pill(ax, xi, pv, f"{pv:.1f}", xytext=(0, 12), fontsize=7.8, color=THEME["orange_dark"])
@@ -323,9 +323,9 @@ def _save_chart(
         ax.set_ylabel("|D50 Rel%| (%)", fontsize=10, color=THEME["ink"])
         ax.set_ylim(0, max(float(abs_err.max()) * 1.32, 5.0))
 
-        plot_accent_line(ax2, x, df["norm_ks"], label="Norm KS", color=THEME["ink"], marker="D")
+        plot_accent_line(ax2, x, df["norm_ks"], label="Norm KS", color=THEME["line_gray"], marker="D")
         for xi, nv in zip(x, df["norm_ks"]):
-            annotate_pill(ax2, xi, nv, f"{nv:.3f}", xytext=(0, -14), fontsize=7.5)
+            annotate_pill(ax2, xi, nv, f"{nv:.3f}", xytext=(0, -14), fontsize=7.5, color=THEME["line_gray"])
         ax2.set_ylabel("Norm KS Statistic", fontsize=10, color=THEME["ink"])
         ax2.set_ylim(0, max(float(df["norm_ks"].max()) * 1.52, 0.1))
         h1, l1 = ax.get_legend_handles_labels()
@@ -336,7 +336,7 @@ def _save_chart(
         bars = ax.bar(x, df["pred_ret_pct"], width=0.52, color=bar_colors, edgecolor="white", linewidth=0.8, label="Retention %")
         ax.set_ylabel("Retention (%)", fontsize=10, color=THEME["ink"])
         ax.set_ylim(0, 118)
-        plot_accent_line(ax2, x, df["pred_span"], label="Pred Span", color=THEME["ink"], marker="D")
+        plot_accent_line(ax2, x, df["pred_span"], label="Pred Span", color=THEME["line_gray"], marker="D")
         ax2.set_ylabel("Span", fontsize=10, color=THEME["ink"])
         ax.set_title("Retention & Span Shift", fontsize=10.5, color=THEME["ink"])
     ax.set_xticks(x)

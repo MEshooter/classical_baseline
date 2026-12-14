@@ -22,6 +22,7 @@ THEME: dict[str, str] = {
     "orange_dark": "#9A3412",
     "ink": "#1E293B",
     "ink_muted": "#64748B",
+    "line_gray": "#4B5563",
     "gray_bar": "#E2E8F0",
     "gray_edge": "#94A3B8",
     "grid": "#E5E7EB",
@@ -92,7 +93,7 @@ def plot_accent_line(
     marker: str = "D",
 ) -> None:
     """Plot crisp accent curve with white-bordered markers matching the DeepSeek reference."""
-    c = color or THEME["ink"]
+    c = color or THEME["line_gray"]
     ax.plot(
         x,
         y,
@@ -210,7 +211,7 @@ def save_size_distribution(
     style_right_axes(ax2)
     sorted_vals = np.sort(values)
     cdf = np.arange(1, len(sorted_vals) + 1) / len(sorted_vals) * 100.0
-    ax2.plot(sorted_vals, cdf, color=THEME["ink"], linewidth=2.1, label="Cumulative (%)")
+    ax2.plot(sorted_vals, cdf, color=THEME["line_gray"], linewidth=2.1, label="Cumulative (%)")
     ax2.set_ylabel("Cumulative Percentage (%)", fontsize=10, color=THEME["ink"])
     ax2.set_ylim(0, 104)
 
@@ -303,7 +304,7 @@ def save_psd_comparison(
     w_pr = np.ones_like(pred_vals) * (100.0 / len(pred_vals))
     ax1.hist(gt_vals, bins=bins, weights=w_gt, color=THEME["gray_bar"], edgecolor=THEME["gray_edge"], linewidth=0.5, alpha=0.85, label=f"GT (N={len(gt_vals)})")
     ax1.hist(pred_vals, bins=bins, weights=w_pr, color=THEME["orange_mid"], edgecolor="white", linewidth=0.6, alpha=0.72, label=f"Pred (N={len(pred_vals)})")
-    ax1.axvline(stats_gt["d50"], color=THEME["ink"], linestyle="--", linewidth=1.6, label=f"GT D50={stats_gt['d50']:.1f}")
+    ax1.axvline(stats_gt["d50"], color=THEME["line_gray"], linestyle="--", linewidth=1.6, label=f"GT D50={stats_gt['d50']:.1f}")
     ax1.axvline(stats_pred["d50"], color=THEME["orange_deep"], linestyle="-", linewidth=1.8, label=f"Pred D50={stats_pred['d50']:.1f}")
     ax1.set_xlabel(f"Equivalent Circular Diameter ({unit})", fontsize=10, color=THEME["ink"])
     ax1.set_ylabel("Number Frequency (%)", fontsize=10, color=THEME["ink"])
@@ -313,7 +314,7 @@ def save_psd_comparison(
     style_axes(ax2, grid_axis="both")
     gt_s = np.sort(gt_vals)
     pr_s = np.sort(pred_vals)
-    ax2.plot(gt_s, np.arange(1, len(gt_s) + 1) / len(gt_s) * 100.0, color=THEME["ink"], linewidth=2.1, label="GT CDF")
+    ax2.plot(gt_s, np.arange(1, len(gt_s) + 1) / len(gt_s) * 100.0, color=THEME["line_gray"], linewidth=2.1, label="GT CDF")
     ax2.plot(pr_s, np.arange(1, len(pr_s) + 1) / len(pr_s) * 100.0, color=THEME["orange_deep"], linewidth=2.1, linestyle="--", label="Pred CDF")
     ax2.set_xlabel(f"Equivalent Circular Diameter ({unit})", fontsize=10, color=THEME["ink"])
     ax2.set_ylabel("Cumulative Percentage (%)", fontsize=10, color=THEME["ink"])
@@ -491,7 +492,7 @@ def save_ablation_chart(
     ax2.set_ylim(0, max(float(d50_vals.max()), gt_d50) * 1.24)
     ax2.set_ylabel(f"D50 ({unit})", fontsize=10, color=THEME["ink"])
 
-    plot_accent_line(ax2_r, x, ks_vals, label="KS Statistic", color=THEME["ink"], marker="D")
+    plot_accent_line(ax2_r, x, ks_vals, label="KS Statistic", color=THEME["line_gray"], marker="D")
     for xi, kv in zip(x, ks_vals):
         annotate_pill(ax2_r, xi, kv, f"{kv:.2f}", xytext=(0, 12), fontsize=7.6)
     ax2_r.set_ylabel("KS Statistic (lower is better)", fontsize=10, color=THEME["ink"])
