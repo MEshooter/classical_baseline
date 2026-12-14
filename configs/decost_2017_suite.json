@@ -1,7 +1,7 @@
 {
   "name": "decost_2017_suite",
   "base_config": "configs/decost_synthetic_powder_a.json",
-  "root_dir": "../dataset/02_Synthetic_Powder/DeCost2017_Synthetic_Powder_SEM",
+  "root_dir": "data/DeCost2017_Synthetic_Powder_SEM",
   "images_subpath": "renders",
   "size_gt_subpath": "particles",
   "filter_regimes": [

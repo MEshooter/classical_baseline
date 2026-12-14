@@ -75,8 +75,7 @@ python batch_eval.py configs/decost_2017_suite.json --limit 50
 
 Copy [`configs/dataset_template.json`](configs/dataset_template.json) to `configs/<your_dataset>.json`, follow its built-in `_guide` descriptions to fill in `images_dir`, `roi`, `pixel_size_um`, `mask_dir` / `mask_connectivity`, and stage parameters, then run `python run.py configs/<your_dataset>.json`.
 
-### Example Dataset (TiO₂ SEM)
+### Example Datasets
 
-- **Dataset (`Ruhle2021_BAM_TiO2_Agglomerates`)**: https://doi.org/10.5281/zenodo.4563942
-- **Paper**: Rühle, Krumrey & Hodoroaba, *Scientific Reports*, 11, 4942, 2021 (https://doi.org/10.1038/s41598-021-84287-6)
-- **Setup**: Download and extract to `data/Ruhle2021_BAM_TiO2_Agglomerates/` to run [`configs/bam_tio2_sem.json`](configs/bam_tio2_sem.json) directly.
+- **Real SEM (`Ruhle2021_BAM_TiO2_Agglomerates`)**: https://doi.org/10.5281/zenodo.4563942 — Rühle et al., *Scientific Reports*, 11, 4942, 2021 (https://doi.org/10.1038/s41598-021-84287-6). Extract to `data/Ruhle2021_BAM_TiO2_Agglomerates/` for [`configs/bam_tio2_sem.json`](configs/bam_tio2_sem.json).
+- **Synthetic Powder (`DeCost2017_Synthetic_Powder_SEM`)**: https://doi.org/10.17632/tj4syyj9mr.1 — DeCost & Holm, *Comput. Mater. Sci.*, 126, 438–445, 2017. Extract to `data/DeCost2017_Synthetic_Powder_SEM/` for [`configs/decost_2017_suite.json`](configs/decost_2017_suite.json).
