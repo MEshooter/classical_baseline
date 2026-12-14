@@ -63,3 +63,26 @@ def load_binary_mask(path: str | Path) -> np.ndarray:
     if arr.ndim == 3:
         arr = arr[..., 0]
     return arr > 0
+
+
+def save_label_png(labels: np.ndarray, dst_path: str | Path) -> None:
+    """Save a 2D instance label map (0=background, 1..N=IDs) as lossless uint16 PNG."""
+    if labels.ndim != 2:
+        raise ValueError(f"Expected 2D label map, got shape={labels.shape}.")
+    min_val = int(labels.min()) if labels.size else 0
+    max_val = int(labels.max()) if labels.size else 0
+    if min_val < 0 or max_val > 65535:
+        raise ValueError(f"Label IDs must fit in uint16 [0, 65535], got [{min_val}, {max_val}].")
+    dst = Path(dst_path)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    Image.fromarray(labels.astype(np.uint16)).save(dst)
+
+
+def load_label_png(path: str | Path) -> np.ndarray:
+    """Load an instance label map as a 2D uint16 array."""
+    src = Path(path)
+    with Image.open(src) as img:
+        arr = np.asarray(img)
+    if arr.ndim == 3:
+        arr = arr[..., 0]
+    return arr.astype(np.uint16)

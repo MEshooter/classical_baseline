@@ -11,8 +11,10 @@ from utils.dataset import (
 from utils.image_io import (
     load_binary_mask,
     load_grayscale_uint8,
+    load_label_png,
     save_binary_mask_png,
     save_grayscale_png,
+    save_label_png,
 )
 
 __all__ = [
@@ -24,6 +26,8 @@ __all__ = [
     "validate_roi",
     "load_binary_mask",
     "load_grayscale_uint8",
+    "load_label_png",
     "save_binary_mask_png",
     "save_grayscale_png",
+    "save_label_png",
 ]
