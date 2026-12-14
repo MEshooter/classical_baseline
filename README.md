@@ -4,24 +4,45 @@ English | [简体中文](README_zh.md)
 
 Classical image-processing baseline for the undergraduate thesis *Image-Based Automatic Particle Size Measurement and Statistical Analysis for Micron-Scale Particles*.
 
-The current stage implements an interpretable **SEM-only Minimum Viable Product (MVP)** on `Ruhle2021_BAM_TiO2_Agglomerates` (`data/Ruhle2021_BAM_TiO2_Agglomerates/`).
+## Project Structure
 
-## Pipeline
+```text
+classical_baseline/
+├── run.py                  # Unified 6-stage CLI entry point
+├── configs/                # Flat dataset JSON configs + dataset_template.json
+├── pipeline/               # Modular stage scripts (roi, preprocess, segment, separate, measure, evaluate)
+├── utils/                  # Shared config, safe image I/O, and visualization helpers
+├── fiji_macros/            # Independent Fiji validation macros
+├── doc/                    # Reference workflow notes
+└── outputs/<dataset>/      # Generated artifacts organized by dataset then stage
+```
 
-1. **Load & Calibrate**: Read 40 SEM `.tif` images in grayscale (`convert('L')`), crop `[0:704, :]`, and apply `7.344 nm/px` (`0.007344 µm/px`).
-2. **Preprocess**: Background flattening (Top-Hat / Gaussian subtraction) + edge-preserving denoising (Median / Bilateral).
-3. **Segment**: Otsu thresholding baseline, compared with adaptive thresholding and Canny edge segmentation.
-4. **Separate**: Hole filling, small-artifact removal, and EDT + marker-controlled watershed.
-5. **Measure & Validate**: Compute area, perimeter, ECD, Feret diameter, circularity, and aspect ratio; evaluate against 4-connected ground-truth masks and cross-check with Fiji.
+## Pipeline Stages
 
-## Dependencies
+1. **`crop_roi.py`**: Optional ROI cropping (preserves original color mode/palette, e.g. `mode='P'`).
+2. **`preprocess.py`**: Safe `uint8` grayscale conversion, polarity normalization, background flattening (`tophat` / `gaussian`), and denoising (`median` / `bilateral` / `gaussian`).
+3. **`segment_mask.py`**: Binary segmentation (`otsu` / `li` / `multiotsu` / `hysteresis` / `adaptive`) + area-limited hole filling and speckle removal.
+4. **`separate_instances.py`**: Touching-particle separation (`connected` / `watershed_edt` / `watershed_hmax`), `uint16` label maps (`labels/`), and native-resolution overlays (`overlays/`).
+5. **`measure.py`**: Per-particle & global geometry (`Area`, `Perimeter`, `ECD`, `Feret`, `Circularity`, `Solidity`), per-image CSVs (`particles/`), `D10/D50/D90/Span`, PSD plot, and numbered overlays (`numbered/`).
+6. **`evaluate.py`**: Evaluation against GT masks (`4`/`8`-connected or `uint16` IDs) reporting Pixel IoU/Dice, count MAE/MAPE, instance P/R/F1, PSD errors, and KS test.
 
-- Python (`requirements.txt`: `numpy`, `scipy`, `scikit-image`, `opencv-python`, `pillow`, `pandas`, `matplotlib`, `tifffile`)
-- Reference tool: Fiji (`../Fiji/fiji-windows-x64.exe`)
+## Quick Start
 
 ```powershell
+conda activate particle-classical
 pip install -r requirements.txt
+
+# Run the full 6-stage pipeline
+python run.py configs/bam_tio2_sem.json
+
+# Run selected stages or swap segmentation/separation methods
+python run.py configs/bam_tio2_sem.json --steps segment,separate,measure,evaluate --seg-method otsu
+
+# Run a single stage module directly
+python -m pipeline.evaluate configs/bam_tio2_sem.json
 ```
+
+To add a new dataset, copy [`configs/dataset_template.json`](configs/dataset_template.json) and adjust paths, ROI, calibration, and stage options.
 
 ## Documentation & Macros
 
