@@ -18,7 +18,7 @@ from PIL import Image
 from skimage import feature, measure, morphology, segmentation
 
 from utils.dataset import build_stem_map, load_dataset_config, require_images, stage_dir
-from utils.image_io import load_binary_mask, load_grayscale_uint8, save_label_png
+from utils.image_io import load_binary_mask, load_matching_gray, save_label_png
 from utils.viz import render_instance_overlay, save_grid
 
 SepFn = Callable[..., tuple[np.ndarray, dict[str, Any]]]
@@ -147,14 +147,11 @@ def run_separate_instances(
         save_label_png(labels, labels_dir / f"{src.stem}.png")
         counts.append(res["count"])
 
-        gray: np.ndarray | None = None
-        if not no_overlay or idx < preview:
-            for cand in (orig_map.get(src.stem), pre_map.get(src.stem)):
-                if cand is not None and cand.is_file():
-                    loaded = load_grayscale_uint8(cand)
-                    if loaded.shape == labels.shape:
-                        gray = loaded
-                        break
+        gray = (
+            load_matching_gray(src.stem, labels.shape, orig_map, pre_map)
+            if (not no_overlay or idx < preview)
+            else None
+        )
 
         if not no_overlay and gray is not None:
             overlays_dir.mkdir(parents=True, exist_ok=True)

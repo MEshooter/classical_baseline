@@ -17,8 +17,26 @@ import pandas as pd
 from skimage import measure
 
 from utils.dataset import build_stem_map, load_dataset_config, require_images, stage_dir
-from utils.image_io import load_grayscale_uint8, load_label_png
+from utils.image_io import load_label_png, load_matching_gray
 from utils.viz import save_numbered_overlay, save_size_distribution
+
+
+def choose_ecd_column(pixel_size_um: float | None) -> tuple[str, str]:
+    """Select display ECD column and unit ('nm', 'um', or 'px') from calibration."""
+    if pixel_size_um is None:
+        return "ecd_px", "px"
+    return ("ecd_nm", "nm") if float(pixel_size_um) < 0.1 else ("ecd_um", "um")
+
+
+def particle_columns(pixel_size_um: float | None) -> list[str]:
+    """Return ordered CSV column names for single-particle measurement tables."""
+    cols = [
+        "image", "particle_id", "centroid_x", "centroid_y", "touches_border",
+        "area_px", "perimeter_px", "ecd_px", "feret_max_px", "circularity", "solidity",
+    ]
+    if pixel_size_um is not None:
+        cols.extend(["area_um2", "perimeter_um", "ecd_um", "ecd_nm", "feret_max_um", "feret_max_nm"])
+    return cols
 
 
 def measure_labels(
@@ -58,18 +76,20 @@ def measure_labels(
         if pixel_size_um is not None:
             s_um = float(pixel_size_um)
             s_nm = s_um * 1000.0
-            row["area_um2"] = round(area_px * s_um * s_um, 6)
-            row["perimeter_um"] = round(perim_px * s_um, 4)
-            row["ecd_um"] = round(ecd_px * s_um, 5)
-            row["ecd_nm"] = round(ecd_px * s_nm, 2)
-            row["feret_max_um"] = round(feret_px * s_um, 5)
-            row["feret_max_nm"] = round(feret_px * s_nm, 2)
+            row.update({
+                "area_um2": round(area_px * s_um * s_um, 6),
+                "perimeter_um": round(perim_px * s_um, 4),
+                "ecd_um": round(ecd_px * s_um, 5),
+                "ecd_nm": round(ecd_px * s_nm, 2),
+                "feret_max_um": round(feret_px * s_um, 5),
+                "feret_max_nm": round(feret_px * s_nm, 2),
+            })
         rows.append(row)
     return rows
 
 
 def compute_size_stats(values: np.ndarray) -> dict[str, Any]:
-    """Compute summary statistics and D10/D50/D90/Span for a 1D particle size array."""
+    """Compute count, mean, std, CV, percentiles (D10/D50/D90), and Span for 1D sizes."""
     arr = np.asarray(values, dtype=np.float64)
     if arr.size == 0:
         return {"count": 0, "mean": None, "std": None, "cv": None, "min": None, "d10": None, "d50": None, "d90": None, "max": None, "span": None}
@@ -91,20 +111,32 @@ def compute_size_stats(values: np.ndarray) -> dict[str, Any]:
     }
 
 
-def _choose_ecd_column(pixel_size_um: float | None) -> tuple[str, str]:
-    if pixel_size_um is None:
-        return "ecd_px", "px"
-    return ("ecd_nm", "nm") if float(pixel_size_um) < 0.1 else ("ecd_um", "um")
+def summarize_group(rows: list[dict[str, Any]], ecd_col: str, feret_col: str) -> dict[str, Any]:
+    """Compute PSD and shape summary statistics for a group of measured particle rows."""
+    ecds = np.array([r[ecd_col] for r in rows], dtype=np.float64)
+    stats_dict = compute_size_stats(ecds)
+    stats_dict[f"mean_{feret_col}"] = float(np.mean([r[feret_col] for r in rows])) if rows else None
+    stats_dict["mean_circularity"] = float(np.mean([r["circularity"] for r in rows])) if rows else None
+    return stats_dict
 
 
-def _particle_columns(pixel_size_um: float | None) -> list[str]:
-    cols = [
-        "image", "particle_id", "centroid_x", "centroid_y", "touches_border",
-        "area_px", "perimeter_px", "ecd_px", "feret_max_px", "circularity", "solidity",
-    ]
-    if pixel_size_um is not None:
-        cols.extend(["area_um2", "perimeter_um", "ecd_um", "ecd_nm", "feret_max_um", "feret_max_nm"])
-    return cols
+def _format_image_summary(image_name: str, stats: dict[str, Any], ecd_col: str, feret_col: str) -> dict[str, Any]:
+    def _r(val: float | None, ndigits: int) -> float | None:
+        return round(val, ndigits) if val is not None else None
+
+    return {
+        "image": image_name,
+        "n_particles": stats["count"],
+        f"mean_{ecd_col}": _r(stats["mean"], 2),
+        f"std_{ecd_col}": _r(stats["std"], 2),
+        "cv": _r(stats["cv"], 4),
+        f"d10_{ecd_col}": _r(stats["d10"], 2),
+        f"d50_{ecd_col}": _r(stats["d50"], 2),
+        f"d90_{ecd_col}": _r(stats["d90"], 2),
+        "span": _r(stats["span"], 4),
+        f"mean_{feret_col}": _r(stats[f"mean_{feret_col}"], 2),
+        "mean_circularity": _r(stats["mean_circularity"], 4),
+    }
 
 
 def run_measure(
@@ -131,15 +163,13 @@ def run_measure(
         files = files[:limit]
 
     out_root = Path(out_dir).resolve() if out_dir is not None else stage_dir(name, "measurements", tag)
-    particles_dir = out_root / "particles"
-    numbered_dir = out_root / "numbered"
+    particles_dir, numbered_dir = out_root / "particles", out_root / "numbered"
     particles_dir.mkdir(parents=True, exist_ok=True)
 
     orig_map = build_stem_map(stage_dir(name, "roi", "images") if meta.get("roi") is not None else meta["images_dir"])
     pre_map = build_stem_map(stage_dir(name, "preprocessed", "images"))
-    ecd_col, unit = _choose_ecd_column(pixel_size_um)
-    feret_col = f"feret_max_{unit}"
-    columns = _particle_columns(pixel_size_um)
+    ecd_col, unit = choose_ecd_column(pixel_size_um)
+    feret_col, cols = f"feret_max_{unit}", particle_columns(pixel_size_um)
 
     all_rows: list[dict[str, Any]] = []
     image_summaries: list[dict[str, Any]] = []
@@ -149,65 +179,32 @@ def run_measure(
         labels = load_label_png(src)
         rows = measure_labels(labels, src.stem, pixel_size_um=pixel_size_um, exclude_border=exclude_border)
         all_rows.extend(rows)
-        pd.DataFrame(rows, columns=columns).to_csv(particles_dir / f"{src.stem}_particles.csv", index=False, encoding="utf-8-sig")
-
-        vals = np.array([r[ecd_col] for r in rows], dtype=np.float64)
-        st = compute_size_stats(vals)
-        image_summaries.append({
-            "image": src.stem,
-            "n_particles": len(rows),
-            f"mean_{ecd_col}": round(st["mean"], 2) if st["mean"] is not None else None,
-            f"std_{ecd_col}": round(st["std"], 2) if st["std"] is not None else None,
-            "cv": round(st["cv"], 4) if st["cv"] is not None else None,
-            f"d10_{ecd_col}": round(st["d10"], 2) if st["d10"] is not None else None,
-            f"d50_{ecd_col}": round(st["d50"], 2) if st["d50"] is not None else None,
-            f"d90_{ecd_col}": round(st["d90"], 2) if st["d90"] is not None else None,
-            "span": round(st["span"], 4) if st["span"] is not None else None,
-            f"mean_{feret_col}": round(float(np.mean([r[feret_col] for r in rows])), 2) if rows else None,
-            "mean_circularity": round(float(np.mean([r["circularity"] for r in rows])), 4) if rows else None,
-        })
+        pd.DataFrame(rows, columns=cols).to_csv(particles_dir / f"{src.stem}_particles.csv", index=False, encoding="utf-8-sig")
+        image_summaries.append(_format_image_summary(src.stem, summarize_group(rows, ecd_col, feret_col), ecd_col, feret_col))
 
         if save_numbered:
-            gray: np.ndarray | None = None
-            for cand in (orig_map.get(src.stem), pre_map.get(src.stem)):
-                if cand is not None and cand.is_file():
-                    loaded = load_grayscale_uint8(cand)
-                    if loaded.shape == labels.shape:
-                        gray = loaded
-                        break
+            gray = load_matching_gray(src.stem, labels.shape, orig_map, pre_map)
             save_numbered_overlay(gray, labels, rows, numbered_dir / f"{src.stem}_numbered.png")
             numbered_saved += 1
 
-    particles_df = pd.DataFrame(all_rows, columns=columns)
-    per_image_df = pd.DataFrame(image_summaries)
-    particles_df.to_csv(out_root / "all_particles.csv", index=False, encoding="utf-8-sig")
-    per_image_df.to_csv(out_root / "per_image_summary.csv", index=False, encoding="utf-8-sig")
+    pd.DataFrame(all_rows, columns=cols).to_csv(out_root / "all_particles.csv", index=False, encoding="utf-8-sig")
+    pd.DataFrame(image_summaries).to_csv(out_root / "per_image_summary.csv", index=False, encoding="utf-8-sig")
 
-    all_ecd = particles_df[ecd_col].to_numpy(dtype=np.float64) if not particles_df.empty else np.array([], dtype=np.float64)
-    psd_stats = compute_size_stats(all_ecd)
+    psd_stats = summarize_group(all_rows, ecd_col, feret_col)
     summary = {
-        "dataset": name,
-        "tag": tag,
-        "n_images": len(files),
-        "pixel_size_um": pixel_size_um,
-        "exclude_border": exclude_border,
-        "size_unit": unit,
-        "ecd_column": ecd_col,
-        **psd_stats,
-        f"mean_{feret_col}": float(particles_df[feret_col].mean()) if not particles_df.empty else None,
-        "mean_circularity": float(particles_df["circularity"].mean()) if not particles_df.empty else None,
-        "numbered_saved": numbered_saved,
+        "dataset": name, "tag": tag, "n_images": len(files),
+        "pixel_size_um": pixel_size_um, "exclude_border": exclude_border,
+        "size_unit": unit, "ecd_column": ecd_col, **psd_stats, "numbered_saved": numbered_saved,
     }
     (out_root / "summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    all_ecd = np.array([r[ecd_col] for r in all_rows], dtype=np.float64)
     save_size_distribution(all_ecd, psd_stats, unit, out_root / "size_distribution.png", title=f"{name} | {tag} (N={psd_stats['count']})")
 
-    d50_str = f"{psd_stats['d50']:.1f}" if psd_stats["d50"] is not None else "n/a"
-    print(
-        f"[{name}] measured {psd_stats['count']} particles across {len(files)} images ({tag}) -> {out_root} "
-        f"(per_image_csvs={len(files)}, numbered={numbered_saved}, D50={d50_str} {unit}, Span={psd_stats['span']:.3f})"
-        if psd_stats["span"] is not None
-        else f"[{name}] measured 0 particles across {len(files)} images -> {out_root}"
-    )
+    if psd_stats["span"] is not None:
+        print(f"[{name}] measured {psd_stats['count']} particles across {len(files)} images ({tag}) -> {out_root} (per_image_csvs={len(files)}, numbered={numbered_saved}, D50={psd_stats['d50']:.1f} {unit}, Span={psd_stats['span']:.3f})")
+    else:
+        print(f"[{name}] measured 0 particles across {len(files)} images -> {out_root}")
     return summary
 
 
@@ -221,15 +218,7 @@ def main() -> int:
     parser.add_argument("--no-numbered", action="store_true", help="Skip saving numbered particle overlays.")
     parser.add_argument("--limit", type=int, default=None, help="Process at most N label maps.")
     args = parser.parse_args()
-    run_measure(
-        args.config,
-        seg_method=args.seg_method,
-        sep_method=args.sep_method,
-        input_dir=args.input,
-        out_dir=args.out,
-        save_numbered=not args.no_numbered,
-        limit=args.limit,
-    )
+    run_measure(args.config, seg_method=args.seg_method, sep_method=args.sep_method, input_dir=args.input, out_dir=args.out, save_numbered=not args.no_numbered, limit=args.limit)
     return 0
 
 

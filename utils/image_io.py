@@ -86,3 +86,18 @@ def load_label_png(path: str | Path) -> np.ndarray:
     if arr.ndim == 3:
         arr = arr[..., 0]
     return arr.astype(np.uint16)
+
+
+def load_matching_gray(
+    stem: str,
+    expected_shape: tuple[int, int],
+    *stem_maps: dict[str, Path],
+) -> np.ndarray | None:
+    """Return the first grayscale image matching stem and expected_shape across candidate maps."""
+    for s_map in stem_maps:
+        cand = s_map.get(stem)
+        if cand is not None and cand.is_file():
+            gray = load_grayscale_uint8(cand)
+            if gray.shape == expected_shape:
+                return gray
+    return None
