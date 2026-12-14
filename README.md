@@ -66,3 +66,9 @@ python -m pipeline.evaluate configs/bam_tio2_sem.json
 ### Adding a New Dataset
 
 Copy [`configs/dataset_template.json`](configs/dataset_template.json) to `configs/<your_dataset>.json`, follow its built-in `_guide` descriptions to fill in `images_dir`, `roi`, `pixel_size_um`, `mask_dir` / `mask_connectivity`, and stage parameters, then run `python run.py configs/<your_dataset>.json`.
+
+### Example Dataset (TiO₂ SEM)
+
+- **Dataset (`Ruhle2021_BAM_TiO2_Agglomerates`)**: https://doi.org/10.5281/zenodo.4563942
+- **Paper**: Rühle, Krumrey & Hodoroaba, *Scientific Reports*, 11, 4942, 2021 (https://doi.org/10.1038/s41598-021-84287-6)
+- **Setup**: Download and extract to `data/Ruhle2021_BAM_TiO2_Agglomerates/` to run [`configs/bam_tio2_sem.json`](configs/bam_tio2_sem.json) directly.

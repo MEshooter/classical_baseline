@@ -66,3 +66,9 @@ python -m pipeline.evaluate configs/bam_tio2_sem.json
 ### 接入新数据集
 
 复制 [`configs/dataset_template.json`](configs/dataset_template.json) 为 `configs/<your_dataset>.json`，参考模板内 `_guide` 字段填写 `images_dir`、`roi`、`pixel_size_um`、`mask_dir` / `mask_connectivity` 与各阶段参数后，直接运行 `python run.py configs/<your_dataset>.json` 即可。
+
+### 示例数据集（TiO₂ SEM）
+
+- **数据集（`Ruhle2021_BAM_TiO2_Agglomerates`）**：https://doi.org/10.5281/zenodo.4563942
+- **原论文**：Rühle, Krumrey & Hodoroaba, *Scientific Reports*, 11, 4942, 2021（https://doi.org/10.1038/s41598-021-84287-6）
+- **使用方式**：下载解压后置于 `data/Ruhle2021_BAM_TiO2_Agglomerates/`，即可直接运行 [`configs/bam_tio2_sem.json`](configs/bam_tio2_sem.json)。
