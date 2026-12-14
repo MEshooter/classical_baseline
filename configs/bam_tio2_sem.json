@@ -15,7 +15,7 @@
     "clahe": false
   },
   "segment": {
-    "method": "otsu",
+    "method": "hysteresis",
     "max_hole_area": 150,
     "min_object_area": 15,
     "open_radius": 0,

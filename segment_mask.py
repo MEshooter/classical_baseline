@@ -13,7 +13,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import scipy.ndimage as ndi
-from skimage import morphology
+from skimage import filters, morphology
 
 from utils.dataset import BASE_DIR, list_images, load_dataset_config
 from utils.image_io import load_grayscale_uint8, save_binary_mask_png
@@ -24,6 +24,9 @@ DEFAULT_SEGMENT_CFG: dict[str, Any] = {
     "min_object_area": 15,
     "open_radius": 0,
     "close_radius": 0,
+    "multiotsu_classes": 3,
+    "adaptive_block_size": 101,
+    "adaptive_c": -15.0,
 }
 
 SegFn = Callable[..., tuple[np.ndarray, dict[str, Any]]]
@@ -35,10 +38,50 @@ def segment_otsu(gray: np.ndarray, **kwargs: Any) -> tuple[np.ndarray, dict[str,
     return fg > 0, {"threshold": float(thresh)}
 
 
+def segment_li(gray: np.ndarray, **kwargs: Any) -> tuple[np.ndarray, dict[str, Any]]:
+    """Minimum cross-entropy (Li) thresholding for skewed intensity histograms."""
+    thresh = float(filters.threshold_li(gray))
+    return gray > thresh, {"threshold": thresh}
+
+
+def segment_multiotsu(gray: np.ndarray, **kwargs: Any) -> tuple[np.ndarray, dict[str, Any]]:
+    """Multi-Otsu thresholding using the lowest class boundary to retain dim particles."""
+    classes = int(kwargs.get("multiotsu_classes", 3))
+    thresholds = [float(t) for t in filters.threshold_multiotsu(gray, classes=classes)]
+    low_thresh = thresholds[0]
+    return gray > low_thresh, {"threshold": low_thresh, "thresholds": thresholds}
+
+
+def segment_hysteresis(gray: np.ndarray, **kwargs: Any) -> tuple[np.ndarray, dict[str, Any]]:
+    """Dual-threshold hysteresis: Otsu seeds connected with Li dim-particle regions."""
+    low = float(filters.threshold_li(gray))
+    high = float(filters.threshold_otsu(gray))
+    if low > high:
+        low, high = high, low
+    fg = filters.apply_hysteresis_threshold(gray, low, high)
+    return fg, {"threshold_low": low, "threshold_high": high}
+
+
+def segment_adaptive(gray: np.ndarray, **kwargs: Any) -> tuple[np.ndarray, dict[str, Any]]:
+    """Local Gaussian adaptive thresholding."""
+    block_size = int(kwargs.get("adaptive_block_size", 101))
+    if block_size < 3 or block_size % 2 == 0:
+        raise ValueError(f"adaptive_block_size must be an odd integer >= 3, got {block_size}.")
+    c_val = float(kwargs.get("adaptive_c", -15.0))
+    fg = cv2.adaptiveThreshold(
+        gray, 255, cv2.ADAPTIVE_THRESH_GAUSSIAN_C, cv2.THRESH_BINARY, block_size, c_val
+    )
+    return fg > 0, {"block_size": block_size, "c": c_val}
+
+
 # Registry for binary segmentation methods.
 # New methods only need signature: fn(gray: np.ndarray, **kwargs) -> tuple[bool_mask, info_dict]
 METHODS: dict[str, SegFn] = {
     "otsu": segment_otsu,
+    "li": segment_li,
+    "multiotsu": segment_multiotsu,
+    "hysteresis": segment_hysteresis,
+    "adaptive": segment_adaptive,
 }
 
 
@@ -179,6 +222,8 @@ def run_segment_mask(
 
     fg_ratios: list[float] = []
     thresholds: list[float] = []
+    thresholds_low: list[float] = []
+    thresholds_high: list[float] = []
     previews_saved = 0
 
     for idx, src in enumerate(files):
@@ -187,12 +232,21 @@ def run_segment_mask(
         clean_mask = res["clean_mask"]
         save_binary_mask_png(clean_mask, mask_out_dir / f"{src.stem}.png")
 
+        info = res["info"]
         fg_ratios.append(float(clean_mask.mean()))
-        if "threshold" in res["info"]:
-            thresholds.append(float(res["info"]["threshold"]))
+        if "threshold" in info:
+            thresholds.append(float(info["threshold"]))
+        if "threshold_low" in info and "threshold_high" in info:
+            thresholds_low.append(float(info["threshold_low"]))
+            thresholds_high.append(float(info["threshold_high"]))
 
         if idx < preview_count:
-            thresh_str = f", thr={res['info']['threshold']:.1f}" if "threshold" in res["info"] else ""
+            if "threshold_low" in info and "threshold_high" in info:
+                thresh_str = f", thr={info['threshold_low']:.1f}/{info['threshold_high']:.1f}"
+            elif "threshold" in info:
+                thresh_str = f", thr={info['threshold']:.1f}"
+            else:
+                thresh_str = ""
             save_preview(
                 gray,
                 res["raw_mask"],
@@ -207,7 +261,14 @@ def run_segment_mask(
 
     mean_fg = (sum(fg_ratios) / len(fg_ratios) * 100.0) if fg_ratios else 0.0
     mean_thr = (sum(thresholds) / len(thresholds)) if thresholds else None
-    thr_msg = f", mean_thresh={mean_thr:.1f}" if mean_thr is not None else ""
+    if thresholds_low and thresholds_high:
+        mean_low = sum(thresholds_low) / len(thresholds_low)
+        mean_high = sum(thresholds_high) / len(thresholds_high)
+        thr_msg = f", mean_thresh={mean_low:.1f}/{mean_high:.1f}"
+    elif mean_thr is not None:
+        thr_msg = f", mean_thresh={mean_thr:.1f}"
+    else:
+        thr_msg = ""
     print(
         f"[{name}] segmented {len(files)} masks ({seg_method}) -> {mask_out_dir} "
         f"(mean_fg={mean_fg:.2f}%{thr_msg}, previews={previews_saved})"
