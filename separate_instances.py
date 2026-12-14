@@ -16,7 +16,7 @@ import numpy as np
 import scipy.ndimage as ndi
 from skimage import feature, measure, morphology, segmentation
 
-from utils.dataset import BASE_DIR, list_images, load_dataset_config
+from utils.dataset import list_images, load_dataset_config, stage_dir
 from utils.image_io import load_binary_mask, load_grayscale_uint8, save_label_png
 
 DEFAULT_SEPARATE_CFG: dict[str, Any] = {
@@ -218,7 +218,7 @@ def resolve_mask_dir(
     """Resolve binary mask directory unless overridden by --input."""
     if explicit_input is not None:
         return Path(explicit_input).resolve()
-    mask_dir = BASE_DIR / "outputs" / "masks" / meta["name"] / seg_method / "images"
+    mask_dir = stage_dir(meta["name"], "masks", seg_method, "images")
     if not mask_dir.is_dir() or not list_images(mask_dir):
         raise FileNotFoundError(
             f"Binary masks not found at '{mask_dir}'. "
@@ -257,11 +257,11 @@ def run_separate_instances(
     out_root = (
         Path(out_dir).resolve()
         if out_dir is not None
-        else BASE_DIR / "outputs" / "instances" / name / tag
+        else stage_dir(name, "instances", tag)
     )
     labels_out_dir = out_root / "labels"
     prev_out_dir = out_root / "preview"
-    pre_dir = BASE_DIR / "outputs" / "preprocessed" / name / "images"
+    pre_dir = stage_dir(name, "preprocessed", "images")
 
     counts: list[int] = []
     previews_saved = 0
@@ -315,7 +315,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--seg-method", default=None, help="Binary mask method subdir to read from.")
     parser.add_argument("--method", choices=sorted(METHODS), default=None, help="Separation method.")
     parser.add_argument("--input", type=Path, default=None, help="Override binary mask directory.")
-    parser.add_argument("--out", type=Path, default=None, help="Output directory (default: outputs/instances/<name>/<seg>__<sep>).")
+    parser.add_argument("--out", type=Path, default=None, help="Output directory (default: outputs/<name>/instances/<seg>__<sep>).")
     parser.add_argument("--dist-sigma", type=float, default=None, help="Gaussian sigma for smoothing EDT.")
     parser.add_argument("--min-distance", type=int, default=None, help="Minimum distance between EDT peak seeds.")
     parser.add_argument("--h-max", type=float, default=None, help="H-maxima depth for watershed_hmax.")

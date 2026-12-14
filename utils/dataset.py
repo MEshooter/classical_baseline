@@ -58,3 +58,11 @@ def validate_roi(roi: tuple[int, int, int, int], width: int, height: int) -> tup
             f"ROI {roi} is out of bounds for image size ({width}, {height})."
         )
     return roi
+
+
+def stage_dir(dataset_name: str, stage: str, *subparts: str) -> Path:
+    """Return canonical output directory: outputs/<dataset>/<stage>[/<subparts>...]."""
+    path = BASE_DIR / "outputs" / dataset_name / stage
+    for part in subparts:
+        path = path / part
+    return path

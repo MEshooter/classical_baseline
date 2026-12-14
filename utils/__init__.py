@@ -6,6 +6,7 @@ from utils.dataset import (
     list_images,
     load_dataset_config,
     resolve_path,
+    stage_dir,
     validate_roi,
 )
 from utils.image_io import (
@@ -23,6 +24,7 @@ __all__ = [
     "list_images",
     "load_dataset_config",
     "resolve_path",
+    "stage_dir",
     "validate_roi",
     "load_binary_mask",
     "load_grayscale_uint8",

@@ -8,7 +8,7 @@ from typing import Any
 
 from PIL import Image
 
-from utils.dataset import BASE_DIR, list_images, load_dataset_config, validate_roi
+from utils.dataset import list_images, load_dataset_config, stage_dir, validate_roi
 
 
 def crop_single_image(
@@ -62,7 +62,7 @@ def run_crop_roi(
         print(f"[{name}] 数据集未配置 ROI，无需裁切。")
         return {"dataset": name, "skipped": True}
 
-    out_root = Path(out_dir).resolve() if out_dir is not None else BASE_DIR / "outputs" / "roi" / name
+    out_root = Path(out_dir).resolve() if out_dir is not None else stage_dir(name, "roi")
 
     img_res = crop_folder(meta["images_dir"], out_root / "images", roi)
     s = img_res["sample"]
@@ -89,7 +89,7 @@ def run_crop_roi(
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Crop dataset images (and masks) by ROI.")
     parser.add_argument("config", type=Path, help="Path to dataset config JSON.")
-    parser.add_argument("--out", type=Path, default=None, help="Output directory (default: outputs/roi/<name>).")
+    parser.add_argument("--out", type=Path, default=None, help="Output directory (default: outputs/<name>/roi).")
     parser.add_argument("--with-mask", action="store_true", help="Also crop mask_dir when mask_apply_roi is true.")
     return parser
 

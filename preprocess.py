@@ -13,7 +13,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 
-from utils.dataset import BASE_DIR, list_images, load_dataset_config
+from utils.dataset import list_images, load_dataset_config, stage_dir
 from utils.image_io import load_grayscale_uint8, save_grayscale_png
 
 DEFAULT_PREPROCESS_CFG: dict[str, Any] = {
@@ -141,7 +141,7 @@ def resolve_input_dir(meta: dict[str, Any], explicit_input: str | Path | None = 
     if explicit_input is not None:
         return Path(explicit_input).resolve()
     if meta.get("roi") is not None:
-        roi_dir = BASE_DIR / "outputs" / "roi" / meta["name"] / "images"
+        roi_dir = stage_dir(meta["name"], "roi", "images")
         if not roi_dir.is_dir() or not list_images(roi_dir):
             raise FileNotFoundError(
                 f"ROI images not found at '{roi_dir}'. "
@@ -171,7 +171,7 @@ def run_preprocess(
         files = files[:limit]
 
     out_root = (
-        Path(out_dir).resolve() if out_dir is not None else BASE_DIR / "outputs" / "preprocessed" / name
+        Path(out_dir).resolve() if out_dir is not None else stage_dir(name, "preprocessed")
     )
     img_out_dir = out_root / "images"
     prev_out_dir = out_root / "preview"
@@ -210,7 +210,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Safe grayscale conversion and image preprocessing.")
     parser.add_argument("config", type=Path, help="Path to dataset config JSON.")
     parser.add_argument("--input", type=Path, default=None, help="Override input image directory.")
-    parser.add_argument("--out", type=Path, default=None, help="Output directory (default: outputs/preprocessed/<name>).")
+    parser.add_argument("--out", type=Path, default=None, help="Output directory (default: outputs/<name>/preprocessed).")
     parser.add_argument("--bg-method", choices=["none", "tophat", "gaussian"], default=None)
     parser.add_argument("--bg-radius", type=int, default=None)
     parser.add_argument("--denoise-method", choices=["none", "median", "bilateral", "gaussian"], default=None)

@@ -15,7 +15,7 @@ import numpy as np
 import scipy.ndimage as ndi
 from skimage import filters, morphology
 
-from utils.dataset import BASE_DIR, list_images, load_dataset_config
+from utils.dataset import list_images, load_dataset_config, stage_dir
 from utils.image_io import load_grayscale_uint8, save_binary_mask_png
 
 DEFAULT_SEGMENT_CFG: dict[str, Any] = {
@@ -180,7 +180,7 @@ def resolve_input_dir(meta: dict[str, Any], explicit_input: str | Path | None = 
     """Resolve preprocessed image directory unless overridden by --input."""
     if explicit_input is not None:
         return Path(explicit_input).resolve()
-    pre_dir = BASE_DIR / "outputs" / "preprocessed" / meta["name"] / "images"
+    pre_dir = stage_dir(meta["name"], "preprocessed", "images")
     if not pre_dir.is_dir() or not list_images(pre_dir):
         raise FileNotFoundError(
             f"Preprocessed images not found at '{pre_dir}'. "
@@ -215,7 +215,7 @@ def run_segment_mask(
     out_root = (
         Path(out_dir).resolve()
         if out_dir is not None
-        else BASE_DIR / "outputs" / "masks" / name / seg_method
+        else stage_dir(name, "masks", seg_method)
     )
     mask_out_dir = out_root / "images"
     prev_out_dir = out_root / "preview"
@@ -294,7 +294,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("config", type=Path, help="Path to dataset config JSON.")
     parser.add_argument("--method", choices=sorted(METHODS), default=None, help="Segmentation method.")
     parser.add_argument("--input", type=Path, default=None, help="Override preprocessed image directory.")
-    parser.add_argument("--out", type=Path, default=None, help="Output directory (default: outputs/masks/<name>/<method>).")
+    parser.add_argument("--out", type=Path, default=None, help="Output directory (default: outputs/<name>/masks/<method>).")
     parser.add_argument("--max-hole-area", type=int, default=None, help="Max interior hole area in px (-1=all, 0=none).")
     parser.add_argument("--min-object-area", type=int, default=None, help="Minimum foreground component area in px.")
     parser.add_argument("--open-radius", type=int, default=None, help="Optional morphological open radius.")
