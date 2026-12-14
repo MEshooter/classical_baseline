@@ -17,14 +17,13 @@ classical_baseline/
 └── outputs/<dataset>/      # 按数据集 -> 任务阶段组织的运行产物
 ```
 
-## 核心流水线
+## 方法简介
 
-1. **`crop_roi.py`**：按需裁切 ROI（如去除电镜底部信息栏，完整保留 `mode='P'` 等原始图像模式）。
-2. **`preprocess.py`**：安全转 8-bit 灰度、前景极性统一、背景平坦化（`tophat` / `gaussian`）与保边去噪（`median` / `bilateral` / `gaussian`）。
-3. **`segment_mask.py`**：二值前景分割（`otsu` / `li` / `multiotsu` / `hysteresis` / `adaptive`）+ 面积受限孔洞填充与噪点剔除。
-4. **`separate_instances.py`**：粘连颗粒分离（`connected` / `watershed_edt` / `watershed_hmax`），输出 `uint16` 实例标签图（`labels/`）及原分辨率叠加图（`overlays/`）。
-5. **`measure.py`**：单颗粒几何测量（面积、周长、等效圆直径 ECD、最大 Feret 直径、圆度、实心度），按图导出明细 CSV（`particles/`）与全量编号叠加图（`numbered/`），统计 $D_{10}/D_{50}/D_{90}$、Span 与粒径分布图。
-6. **`evaluate.py`**：对照真值掩膜（支持 `4`/`8`-连通或 `uint16` 实例 ID）评估像素 IoU/Dice、计数 MAE/MAPE、实例级 P/R/F1、粒径误差与 KS 检验。
+- **ROI 裁切与安全读图**（`crop_roi.py`、`utils/image_io.py`）：按需裁去电镜底部信息栏并保持原始图像模式（规避 `mode='P'` 调色板索引失真）；随后统一转为 8-bit 灰度并归一化前景极性（暗底亮颗粒）。
+- **背景校正与保边去噪**（`preprocess.py`）：利用大尺度椭圆核形态学白顶帽（White Top-Hat，或大尺度高斯减除）消除基底光照漂移，再以中值滤波（或双边/高斯滤波）抑制噪声同时保留颗粒边缘。
+- **前景分割与形态学清理**（`segment_mask.py`）：除经典全局 `Otsu` 与局部 `Adaptive` 阈值外，针对 SEM 亮边拉高 Otsu 阈值导致暗颗粒漏检的问题，提供最小交叉熵（`Li`）、三类 `Multi-Otsu` 与全自动双阈值滞后分割（`Hysteresis`，Otsu 定核 + Li 连通暗颗粒）；之后执行面积受限孔洞填充（填内部暗心、保留团聚体大空隙）与小噪点剔除。
+- **粘连颗粒分离**（`separate_instances.py`）：计算高斯平滑后的欧氏距离变换（`EDT`），通过局部极大值（`watershed_edt`）或 `H-maxima` 抑制伪峰（`watershed_hmax`）生成种子并执行标记控制分水岭（保留 `connected` 连通域作消融对照），输出无损 `uint16` 实例标签图与原图叠加可视化。
+- **几何测量与定量评估**（`measure.py`、`evaluate.py`）：通过 `regionprops` 计算单颗粒面积、周长、等效圆直径（ECD）、最大 Feret 直径、圆度与实心度，换算物理尺度并按图/全局统计 $D_{10}/D_{50}/D_{90}$、Span 与 CV；对照 `4`/`8`-连通或 `uint16` 真值评估像素 IoU/Dice、计数 MAE/MAPE、实例级 `IoU ≥ 0.5` P/R/F1 与双样本 KS 分布检验。
 
 ## 快速上手
 

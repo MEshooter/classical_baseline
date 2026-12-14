@@ -17,14 +17,13 @@ classical_baseline/
 └── outputs/<dataset>/      # Generated artifacts organized by dataset then stage
 ```
 
-## Pipeline Stages
+## Methods
 
-1. **`crop_roi.py`**: Optional ROI cropping (preserves original color mode/palette, e.g. `mode='P'`).
-2. **`preprocess.py`**: Safe `uint8` grayscale conversion, polarity normalization, background flattening (`tophat` / `gaussian`), and denoising (`median` / `bilateral` / `gaussian`).
-3. **`segment_mask.py`**: Binary segmentation (`otsu` / `li` / `multiotsu` / `hysteresis` / `adaptive`) + area-limited hole filling and speckle removal.
-4. **`separate_instances.py`**: Touching-particle separation (`connected` / `watershed_edt` / `watershed_hmax`), `uint16` label maps (`labels/`), and native-resolution overlays (`overlays/`).
-5. **`measure.py`**: Per-particle & global geometry (`Area`, `Perimeter`, `ECD`, `Feret`, `Circularity`, `Solidity`), per-image CSVs (`particles/`), `D10/D50/D90/Span`, PSD plot, and numbered overlays (`numbered/`).
-6. **`evaluate.py`**: Evaluation against GT masks (`4`/`8`-connected or `uint16` IDs) reporting Pixel IoU/Dice, count MAE/MAPE, instance P/R/F1, PSD errors, and KS test.
+- **ROI Cropping & Safe Grayscale Loading** (`crop_roi.py`, `utils/image_io.py`): Crops instrument info bars while preserving original image modes (avoiding `mode='P'` palette-index corruption), then converts to `uint8` grayscale and normalizes foreground polarity (`bright` particles on dark background).
+- **Background Flattening & Edge-Preserving Denoising** (`preprocess.py`): Suppresses uneven illumination with large-kernel morphological White Top-Hat (or Gaussian background subtraction), followed by median filtering (or bilateral/Gaussian smoothing) to reduce noise without blurring particle boundaries.
+- **Foreground Segmentation & Cleanup** (`segment_mask.py`): Supports global `Otsu` and local `Adaptive` thresholding alongside `Li` (minimum cross-entropy), 3-class `Multi-Otsu`, and automatic `Hysteresis` dual thresholding (Otsu core + Li dim-particle region growing) to recover dim SEM particles missed by Otsu; cleans masks via area-limited hole filling and speckle removal.
+- **Touching-Particle Separation** (`separate_instances.py`): Computes a Gaussian-smoothed Euclidean Distance Transform (`EDT`), extracts markers via local maxima (`watershed_edt`) or `H-maxima` suppression (`watershed_hmax`), and runs marker-controlled watershed (with 8-connected `connected` baseline), saving lossless `uint16` label maps and native-resolution overlays.
+- **Geometric Measurement & Quantitative Evaluation** (`measure.py`, `evaluate.py`): Extracts per-particle area, perimeter, equivalent circular diameter (ECD), max Feret diameter, circularity, and solidity via `regionprops`; converts to physical units (`µm`/`nm`) to compute `D10/D50/D90`, `Span`, and `CV`; evaluates against 4/8-connected or `uint16` ground truth using Pixel IoU/Dice, count MAE/MAPE, instance P/R/F1 (`IoU ≥ 0.5`), and two-sample KS tests.
 
 ## Quick Start
 
