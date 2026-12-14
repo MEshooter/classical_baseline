@@ -204,8 +204,7 @@ def save_size_distribution(
     bins = min(40, max(12, int(np.sqrt(len(values)))))
     ax1.hist(values, bins=bins, color=THEME["orange_mid"], alpha=0.88, edgecolor="white", linewidth=0.7)
     ax1.set_xlabel(f"Equivalent Circular Diameter ({unit})", fontsize=10, color=THEME["ink"])
-    ax1.set_ylabel("Particle Count", fontsize=10, color=THEME["orange_deep"])
-    ax1.tick_params(axis="y", colors=THEME["orange_deep"])
+    ax1.set_ylabel("Particle Count", fontsize=10, color=THEME["ink"])
 
     ax2 = ax1.twinx()
     style_right_axes(ax2)
@@ -490,8 +489,7 @@ def save_ablation_chart(
     ax2.set_xticks(x)
     ax2.set_xticklabels(labels, fontsize=8.0, rotation=16, ha="right", color=THEME["ink"])
     ax2.set_ylim(0, max(float(d50_vals.max()), gt_d50) * 1.24)
-    ax2.set_ylabel(f"D50 ({unit})", fontsize=10, color=THEME["orange_deep"])
-    ax2.tick_params(axis="y", colors=THEME["orange_deep"])
+    ax2.set_ylabel(f"D50 ({unit})", fontsize=10, color=THEME["ink"])
 
     plot_accent_line(ax2_r, x, ks_vals, label="KS Statistic", color=THEME["ink"], marker="D")
     for xi, kv in zip(x, ks_vals):

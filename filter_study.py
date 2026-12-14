@@ -320,8 +320,7 @@ def _save_chart(
                 fontweight="bold" if idx == best_idx else "normal",
                 color=THEME["ink"],
             )
-        ax.set_ylabel("|D50 Rel%| (%)", fontsize=10, color=THEME["orange_deep"])
-        ax.tick_params(axis="y", colors=THEME["orange_deep"])
+        ax.set_ylabel("|D50 Rel%| (%)", fontsize=10, color=THEME["ink"])
         ax.set_ylim(0, max(float(abs_err.max()) * 1.32, 5.0))
 
         plot_accent_line(ax2, x, df["norm_ks"], label="Norm KS", color=THEME["ink"], marker="D")
@@ -335,7 +334,7 @@ def _save_chart(
         ax.set_title("PSD Error & Retention", fontsize=10.5, color=THEME["ink"])
     else:
         bars = ax.bar(x, df["pred_ret_pct"], width=0.52, color=bar_colors, edgecolor="white", linewidth=0.8, label="Retention %")
-        ax.set_ylabel("Retention (%)", fontsize=10, color=THEME["orange_deep"])
+        ax.set_ylabel("Retention (%)", fontsize=10, color=THEME["ink"])
         ax.set_ylim(0, 118)
         plot_accent_line(ax2, x, df["pred_span"], label="Pred Span", color=THEME["ink"], marker="D")
         ax2.set_ylabel("Span", fontsize=10, color=THEME["ink"])
