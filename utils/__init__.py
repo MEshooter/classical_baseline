@@ -24,6 +24,7 @@ from utils.viz import (
     render_mask_overlay,
     save_grid,
     save_numbered_overlay,
+    save_psd_comparison,
     save_size_distribution,
 )
 
@@ -47,5 +48,6 @@ __all__ = [
     "render_mask_overlay",
     "save_grid",
     "save_numbered_overlay",
+    "save_psd_comparison",
     "save_size_distribution",
 ]

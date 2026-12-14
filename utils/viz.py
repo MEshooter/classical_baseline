@@ -171,3 +171,79 @@ def save_numbered_overlay(
         cv2.putText(vis, text, (tx, ty), font, scale, (0, 0, 0), 2, cv2.LINE_AA)
         cv2.putText(vis, text, (tx, ty), font, scale, (255, 255, 255), 1, cv2.LINE_AA)
     Image.fromarray(vis).save(dst)
+
+
+def save_psd_comparison(
+    pred_vals: np.ndarray,
+    gt_vals: np.ndarray,
+    stats_pred: dict[str, Any],
+    stats_gt: dict[str, Any],
+    ks_stat: float | None,
+    unit: str,
+    dst_path: str | Path,
+    title: str = "",
+) -> None:
+    """Save side-by-side normalized PSD histogram and CDF comparison (GT vs Pred)."""
+    dst = Path(dst_path)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.0, 4.6), dpi=150)
+
+    if len(pred_vals) == 0 or len(gt_vals) == 0:
+        ax1.text(0.5, 0.5, "Insufficient particles for comparison", ha="center", va="center")
+        ax1.axis("off")
+        ax2.axis("off")
+        fig.savefig(dst, bbox_inches="tight")
+        plt.close(fig)
+        return
+
+    lo = float(min(pred_vals.min(), gt_vals.min()))
+    hi = float(max(pred_vals.max(), gt_vals.max()))
+    bins = np.linspace(lo, hi, 32)
+    w_gt = np.ones_like(gt_vals) * (100.0 / len(gt_vals))
+    w_pr = np.ones_like(pred_vals) * (100.0 / len(pred_vals))
+    ax1.hist(gt_vals, bins=bins, weights=w_gt, color="#475569", alpha=0.45, label=f"GT (N={len(gt_vals)})")
+    ax1.hist(pred_vals, bins=bins, weights=w_pr, color="#2563eb", alpha=0.55, label=f"Pred (N={len(pred_vals)})")
+    ax1.axvline(stats_gt["d50"], color="#1e293b", linestyle="--", linewidth=1.4, label=f"GT D50={stats_gt['d50']:.1f}")
+    ax1.axvline(stats_pred["d50"], color="#1d4ed8", linestyle="-.", linewidth=1.4, label=f"Pred D50={stats_pred['d50']:.1f}")
+    ax1.set_xlabel(f"Equivalent Circular Diameter ({unit})", fontsize=10)
+    ax1.set_ylabel("Number Frequency (%)", fontsize=10)
+    ax1.set_title("Normalized Histogram", fontsize=10.5)
+    ax1.grid(axis="y", linestyle=":", alpha=0.45)
+    ax1.legend(fontsize=8.5, frameon=True)
+
+    gt_s = np.sort(gt_vals)
+    pr_s = np.sort(pred_vals)
+    ax2.plot(gt_s, np.arange(1, len(gt_s) + 1) / len(gt_s) * 100.0, color="#1e293b", linewidth=2.0, label="GT CDF")
+    ax2.plot(pr_s, np.arange(1, len(pr_s) + 1) / len(pr_s) * 100.0, color="#2563eb", linewidth=2.0, linestyle="--", label="Pred CDF")
+    ax2.set_xlabel(f"Equivalent Circular Diameter ({unit})", fontsize=10)
+    ax2.set_ylabel("Cumulative Percentage (%)", fontsize=10)
+    ax2.set_title("Cumulative Distribution (CDF)", fontsize=10.5)
+    ax2.set_ylim(0, 103)
+    ax2.grid(True, linestyle=":", alpha=0.45)
+    ax2.legend(loc="upper left", fontsize=8.5, frameon=True)
+
+    def _rel(p: float, g: float) -> str:
+        return f"{(p - g) / g * 100.0:+.1f}%" if g > 0 else "n/a"
+
+    ks_txt = f"{ks_stat:.4f}" if ks_stat is not None else "n/a"
+    info_txt = (
+        f"D10: {stats_gt['d10']:.1f} vs {stats_pred['d10']:.1f} ({_rel(stats_pred['d10'], stats_gt['d10'])})\n"
+        f"D50: {stats_gt['d50']:.1f} vs {stats_pred['d50']:.1f} ({_rel(stats_pred['d50'], stats_gt['d50'])})\n"
+        f"D90: {stats_gt['d90']:.1f} vs {stats_pred['d90']:.1f} ({_rel(stats_pred['d90'], stats_gt['d90'])})\n"
+        f"KS stat = {ks_txt}"
+    )
+    ax2.text(
+        0.97,
+        0.12,
+        info_txt,
+        transform=ax2.transAxes,
+        ha="right",
+        va="bottom",
+        fontsize=8.5,
+        bbox={"boxstyle": "round,pad=0.4", "facecolor": "white", "alpha": 0.9, "edgecolor": "#cbd5e1"},
+    )
+    if title:
+        fig.suptitle(title, fontsize=11.5)
+    fig.tight_layout()
+    fig.savefig(dst, bbox_inches="tight")
+    plt.close(fig)
