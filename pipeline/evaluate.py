@@ -291,8 +291,7 @@ def run_evaluate(
     ecd_col, unit = choose_ecd_column(pixel_size_um)
 
     out_root = Path(out_dir).resolve() if out_dir is not None else stage_dir(name, "eval", tag)
-    per_img_dir, matches_dir, visuals_dir = out_root / "per_image", out_root / "matches", out_root / "visuals"
-    per_img_dir.mkdir(parents=True, exist_ok=True)
+    matches_dir, visuals_dir = out_root / "matches", out_root / "visuals"
     matches_dir.mkdir(parents=True, exist_ok=True)
 
     rows, pred_ecds, gt_ecds = [], [], []
@@ -314,7 +313,6 @@ def run_evaluate(
         pred_ecds.extend(res["p_vals"])
         gt_ecds.extend(res["g_vals"])
 
-        pd.DataFrame([row]).to_csv(per_img_dir / f"{pred_path.stem}_eval.csv", index=False, encoding="utf-8-sig")
         pd.DataFrame(res["match_rows"], columns=match_cols).to_csv(matches_dir / f"{pred_path.stem}_matches.csv", index=False, encoding="utf-8-sig")
 
         if save_visuals:
