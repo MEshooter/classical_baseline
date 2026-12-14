@@ -14,6 +14,7 @@ matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 import numpy as np
 import scipy.ndimage as ndi
+from PIL import Image
 from skimage import feature, measure, morphology, segmentation
 
 from utils.dataset import list_images, load_dataset_config, stage_dir
@@ -161,22 +162,72 @@ def separate_mask(
     }
 
 
+def _build_stem_map(folder: Path) -> dict[str, Path]:
+    if not folder.is_dir():
+        return {}
+    return {p.stem: p for p in list_images(folder)}
+
+
+def _make_palette(max_id: int, seed: int = 42) -> np.ndarray:
+    rng = np.random.default_rng(seed)
+    palette = rng.integers(70, 245, size=(max_id + 1, 3), dtype=np.uint8)
+    palette[0] = np.array([0, 0, 0], dtype=np.uint8)
+    return palette
+
+
+def _split_and_outer_boundaries(labels: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """Return (outer_edges, split_lines) masks inside labeled particles."""
+    if labels.max() == 0:
+        empty = np.zeros(labels.shape, dtype=bool)
+        return empty, empty
+    inner = (labels > 0) & segmentation.find_boundaries(labels, mode="inner")
+    pad = np.pad(labels, 1, mode="edge")
+    split_lines = np.zeros(labels.shape, dtype=bool)
+    fg = labels > 0
+    for dr, dc in ((-1, 0), (1, 0), (0, -1), (0, 1)):
+        nbr = pad[1 + dr : 1 + dr + labels.shape[0], 1 + dc : 1 + dc + labels.shape[1]]
+        split_lines |= fg & (nbr > 0) & (nbr != labels)
+    outer_edges = inner & ~split_lines
+    return outer_edges, split_lines
+
+
 def _colorize_labels(labels: np.ndarray, seed: int = 42) -> np.ndarray:
-    """Render uint16 label map as deterministic pseudo-color RGB with white split boundaries."""
+    """Render uint16 label map as deterministic pseudo-color RGB with white boundaries."""
     h, w = labels.shape
-    rgb = np.zeros((h, w, 3), dtype=np.uint8)
     max_id = int(labels.max())
     if max_id == 0:
-        return rgb
+        return np.zeros((h, w, 3), dtype=np.uint8)
 
-    rng = np.random.default_rng(seed)
-    palette = rng.integers(50, 240, size=(max_id + 1, 3), dtype=np.uint8)
-    palette[0] = np.array([0, 0, 0], dtype=np.uint8)
+    palette = _make_palette(max_id, seed=seed)
     rgb = palette[labels]
-
     boundaries = segmentation.find_boundaries(labels, mode="inner")
     rgb[boundaries] = np.array([255, 255, 255], dtype=np.uint8)
     return rgb
+
+
+def render_overlay_on_image(
+    gray: np.ndarray,
+    labels: np.ndarray,
+    alpha: float = 0.28,
+    seed: int = 42,
+) -> np.ndarray:
+    """Overlay instance segmentation colors, outer contours, and white split lines on gray image."""
+    base_rgb = np.stack([gray, gray, gray], axis=-1).astype(np.float32)
+    max_id = int(labels.max())
+    if max_id == 0:
+        return base_rgb.astype(np.uint8)
+
+    palette = _make_palette(max_id, seed=seed)
+    fg = labels > 0
+    color_f = palette[labels].astype(np.float32)
+    out = base_rgb.copy()
+    out[fg] = (1.0 - alpha) * base_rgb[fg] + alpha * color_f[fg]
+    out_u8 = np.clip(out, 0, 255).astype(np.uint8)
+
+    outer_edges, split_lines = _split_and_outer_boundaries(labels)
+    out_u8[outer_edges] = palette[labels[outer_edges]]
+    out_u8[split_lines] = np.array([255, 255, 255], dtype=np.uint8)
+    return out_u8
 
 
 def save_preview(
@@ -187,22 +238,27 @@ def save_preview(
     dist: np.ndarray | None = None,
     title: str = "",
 ) -> None:
-    """Save 3-panel preview: Gray/Mask | Distance Map | Pseudo-color Instances."""
+    """Save 3-panel preview: Original Gray | Smoothed EDT | Overlay on Original."""
     dst_path.parent.mkdir(parents=True, exist_ok=True)
     left_img = gray if gray is not None else fg.astype(np.uint8) * 255
-    left_title = "Preprocessed Gray" if gray is not None else "Binary Mask"
+    left_title = "Original Gray" if gray is not None else "Binary Mask"
     mid_img = dist if dist is not None else fg.astype(np.float32)
     mid_cmap = "magma" if dist is not None else "gray"
     mid_title = "Smoothed EDT" if dist is not None else "Binary Mask"
-    color_labels = _colorize_labels(labels)
+    right_img = (
+        render_overlay_on_image(gray, labels)
+        if gray is not None and gray.shape == labels.shape
+        else _colorize_labels(labels)
+    )
+    right_title = f"Overlay on Original (n={int(labels.max())})" if gray is not None else f"Instances (n={int(labels.max())})"
 
     fig, axes = plt.subplots(1, 3, figsize=(13.5, 4.2), dpi=150)
     axes[0].imshow(left_img, cmap="gray")
     axes[0].set_title(left_title, fontsize=10)
     axes[1].imshow(mid_img, cmap=mid_cmap)
     axes[1].set_title(mid_title, fontsize=10)
-    axes[2].imshow(color_labels)
-    axes[2].set_title(f"Instances (n={int(labels.max())})", fontsize=10)
+    axes[2].imshow(right_img)
+    axes[2].set_title(right_title, fontsize=10)
     for ax in axes:
         ax.axis("off")
     if title:
@@ -235,9 +291,10 @@ def run_separate_instances(
     out_dir: str | Path | None = None,
     overrides: dict[str, Any] | None = None,
     preview_count: int = 3,
+    save_overlays: bool = True,
     limit: int | None = None,
 ) -> dict[str, Any]:
-    """Run instance separation over binary masks and save uint16 PNG label maps."""
+    """Run instance separation over binary masks and save uint16 labels + overlays."""
     meta = load_dataset_config(config_path)
     name = meta["name"]
     seg_cfg = meta.get("segment") or {}
@@ -260,10 +317,15 @@ def run_separate_instances(
         else stage_dir(name, "instances", tag)
     )
     labels_out_dir = out_root / "labels"
+    overlays_out_dir = out_root / "overlays"
     prev_out_dir = out_root / "preview"
-    pre_dir = stage_dir(name, "preprocessed", "images")
+
+    orig_dir = stage_dir(name, "roi", "images") if meta.get("roi") is not None else meta["images_dir"]
+    orig_map = _build_stem_map(orig_dir)
+    pre_map = _build_stem_map(stage_dir(name, "preprocessed", "images"))
 
     counts: list[int] = []
+    overlays_saved = 0
     previews_saved = 0
 
     for idx, src in enumerate(files):
@@ -273,9 +335,23 @@ def run_separate_instances(
         save_label_png(labels, labels_out_dir / f"{src.stem}.png")
         counts.append(res["count"])
 
+        need_gray = save_overlays or (idx < preview_count)
+        gray: np.ndarray | None = None
+        if need_gray:
+            for candidate in (orig_map.get(src.stem), pre_map.get(src.stem)):
+                if candidate is not None and candidate.is_file():
+                    loaded = load_grayscale_uint8(candidate)
+                    if loaded.shape == labels.shape:
+                        gray = loaded
+                        break
+
+        if save_overlays and gray is not None:
+            overlays_out_dir.mkdir(parents=True, exist_ok=True)
+            overlay_rgb = render_overlay_on_image(gray, labels)
+            Image.fromarray(overlay_rgb).save(overlays_out_dir / f"{src.stem}_overlay.png")
+            overlays_saved += 1
+
         if idx < preview_count:
-            gray_path = pre_dir / f"{src.stem}.png"
-            gray = load_grayscale_uint8(gray_path) if gray_path.is_file() else None
             save_preview(
                 fg,
                 labels,
@@ -290,7 +366,7 @@ def run_separate_instances(
     mean_particles = (total_particles / len(counts)) if counts else 0.0
     print(
         f"[{name}] separated {len(files)} images ({tag}) -> {labels_out_dir} "
-        f"(total={total_particles}, mean={mean_particles:.1f}/img, previews={previews_saved})"
+        f"(total={total_particles}, mean={mean_particles:.1f}/img, overlays={overlays_saved}, previews={previews_saved})"
     )
     return {
         "dataset": name,
@@ -303,6 +379,8 @@ def run_separate_instances(
         "input_dir": src_dir,
         "out_root": out_root,
         "labels_dir": labels_out_dir,
+        "overlays_dir": overlays_out_dir,
+        "overlays_saved": overlays_saved,
         "preview_dir": prev_out_dir,
         "previews_saved": previews_saved,
         "config": sep_cfg,
@@ -321,7 +399,8 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--h-max", type=float, default=None, help="H-maxima depth for watershed_hmax.")
     parser.add_argument("--min-area", type=int, default=None, help="Minimum separated instance area in px.")
     parser.add_argument("--watershed-line", action="store_true", help="Leave 1-px watershed dividing lines.")
-    parser.add_argument("--preview", type=int, default=3, help="Number of pseudo-color previews to save.")
+    parser.add_argument("--no-overlay", action="store_true", help="Skip saving native-resolution overlay images.")
+    parser.add_argument("--preview", type=int, default=3, help="Number of 3-panel previews to save.")
     parser.add_argument("--limit", type=int, default=None, help="Process at most N masks.")
     return parser
 
@@ -348,6 +427,7 @@ def main() -> int:
         out_dir=args.out,
         overrides=overrides,
         preview_count=args.preview,
+        save_overlays=not args.no_overlay,
         limit=args.limit,
     )
     return 0
