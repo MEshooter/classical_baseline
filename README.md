@@ -2,49 +2,67 @@ English | [简体中文](README_zh.md)
 
 # Classical Baseline (`ParticleRecog`)
 
-Classical image-processing baseline for the undergraduate thesis *Image-Based Automatic Particle Size Measurement and Statistical Analysis for Micron-Scale Particles*.
+Classical image-processing baseline for automated micron/submicron particle sizing and quantitative evaluation.
 
-## Project Structure
+## 1. Workflow Overview
+
+The pipeline is driven by a flat dataset JSON config and runs six decoupled stages whose artifacts are organized under `outputs/<dataset>/<stage>/`:
 
 ```text
-classical_baseline/
-├── run.py                  # Unified 6-stage CLI entry point
-├── configs/                # Flat dataset JSON configs + dataset_template.json
-├── pipeline/               # Modular stage scripts (roi, preprocess, segment, separate, measure, evaluate)
-├── utils/                  # Shared config, safe image I/O, and visualization helpers
-├── fiji_macros/            # Independent Fiji validation macros
-├── doc/                    # Reference workflow notes
-└── outputs/<dataset>/      # Generated artifacts organized by dataset then stage
+Raw Images ─▶ [1] crop_roi ─▶ [2] preprocess ─▶ [3] segment_mask ─▶ [4] separate_instances ─▶ [5] measure ─▶ [6] evaluate
+                 (ROI)         (uint8 gray)        (0/255 mask)        (uint16 labels)       (CSV / PSD)   (vs GT)
 ```
 
-## Methods
+1. **ROI Cropping** (`pipeline/crop_roi.py`): Optional border/info-bar cropping while preserving original image mode and bit depth.
+2. **Preprocessing** (`pipeline/preprocess.py`): Safe `uint8` grayscale conversion, polarity normalization, background flattening, and denoising.
+3. **Foreground Segmentation** (`pipeline/segment_mask.py`): Thresholding + morphological hole filling and speckle removal into `0/255` masks.
+4. **Instance Separation** (`pipeline/separate_instances.py`): Splitting touching particles into lossless `uint16` label maps and native-resolution overlays.
+5. **Measurement & Statistics** (`pipeline/measure.py`): Per-particle geometry, per-image CSVs & numbered overlays, and dataset-level PSD (`D10/D50/D90`, `Span`, `CV`).
+6. **Quantitative Evaluation** (`pipeline/evaluate.py`): Pixel, count, instance-matching, and PSD comparison against ground-truth masks (skipped automatically if `mask_dir` is `null`).
 
-- **ROI Cropping & Safe Grayscale Loading** (`crop_roi.py`, `utils/image_io.py`): Crops instrument info bars while preserving original image modes (avoiding `mode='P'` palette-index corruption), then converts to `uint8` grayscale and normalizes foreground polarity (`bright` particles on dark background).
-- **Background Flattening & Edge-Preserving Denoising** (`preprocess.py`): Suppresses uneven illumination with large-kernel morphological White Top-Hat (or Gaussian background subtraction), followed by median filtering (or bilateral/Gaussian smoothing) to reduce noise without blurring particle boundaries.
-- **Foreground Segmentation & Cleanup** (`segment_mask.py`): Supports global `Otsu` and local `Adaptive` thresholding alongside `Li` (minimum cross-entropy), 3-class `Multi-Otsu`, and automatic `Hysteresis` dual thresholding (Otsu core + Li dim-particle region growing) to recover dim SEM particles missed by Otsu; cleans masks via area-limited hole filling and speckle removal.
-- **Touching-Particle Separation** (`separate_instances.py`): Computes a Gaussian-smoothed Euclidean Distance Transform (`EDT`), extracts markers via local maxima (`watershed_edt`) or `H-maxima` suppression (`watershed_hmax`), and runs marker-controlled watershed (with 8-connected `connected` baseline), saving lossless `uint16` label maps and native-resolution overlays.
-- **Geometric Measurement & Quantitative Evaluation** (`measure.py`, `evaluate.py`): Extracts per-particle area, perimeter, equivalent circular diameter (ECD), max Feret diameter, circularity, and solidity via `regionprops`; converts to physical units (`µm`/`nm`) to compute `D10/D50/D90`, `Span`, and `CV`; evaluates against 4/8-connected or `uint16` ground truth using Pixel IoU/Dice, count MAE/MAPE, instance P/R/F1 (`IoU ≥ 0.5`), and two-sample KS tests.
+## 2. Key Methods
 
-## Quick Start
+- **Safe Grayscale Loading & Preprocessing**: Reads palette TIFFs (`mode='P'`) via `convert('L')` instead of raw palette indices and min-max scales 16-bit inputs. Normalizes polarity (`bright` foreground on dark background), removes uneven illumination using large-kernel morphological White Top-Hat (or Gaussian background subtraction), and suppresses noise with edge-preserving median (or bilateral/Gaussian) filtering.
+- **Foreground Segmentation & Cleanup**: Provides global `Otsu` and local `Adaptive` baselines alongside `Li` (minimum cross-entropy), 3-class `Multi-Otsu`, and automatic `Hysteresis` dual thresholding (`low=Li`, `high=Otsu`) to recover dim SEM particles often missed when bright edges skew Otsu upward. Applies area-limited hole filling (fills interior dark centers without closing inter-particle gaps) and small-object removal.
+- **Touching-Particle Separation**: Computes a Gaussian-smoothed Euclidean Distance Transform (`EDT`), extracts markers via `peak_local_max` (`watershed_edt`) or `H-maxima` suppression (`watershed_hmax`), ensures every connected component receives at least one seed, and applies marker-controlled watershed (with 8-connected `connected` as an unsplit ablation baseline).
+- **Geometry & Quantitative Evaluation**: Extracts `Area`, `Perimeter`, `ECD`, `Feret Max`, `Circularity`, and `Solidity` via `regionprops` and converts to `nm`/`µm` using `pixel_size_um`. Evaluates predictions against `4`/`8`-connected or `uint16` GT masks using Pixel IoU/Dice, count MAE/MAPE, 1-to-1 instance P/R/F1 (`IoU ≥ 0.5`), and two-sample KS tests.
+
+## 3. Usage Guide
+
+### Environment Setup
 
 ```powershell
 conda activate particle-classical
 pip install -r requirements.txt
+```
 
-# Run the full 6-stage pipeline
+### Repository & Output Layout
+
+```text
+classical_baseline/
+├── run.py                  # Unified 6-stage CLI entry point
+├── configs/                # Dataset JSON configs + dataset_template.json
+├── pipeline/               # Stage modules (crop_roi, preprocess, segment_mask, separate_instances, measure, evaluate)
+├── utils/                  # Shared config loader, safe image I/O, and visualization helpers
+└── outputs/<dataset>/      # roi/ -> preprocessed/ -> masks/<seg>/ -> instances/<seg>__<sep>/ -> measurements/ -> eval/
+```
+
+### Common Commands
+
+```powershell
+# 1. Run the full 6-stage pipeline
 python run.py configs/bam_tio2_sem.json
 
-# Run selected stages or swap segmentation/separation methods
-python run.py configs/bam_tio2_sem.json --steps segment,separate,measure,evaluate --seg-method otsu
+# 2. Run selected stages and override segmentation/separation methods
+python run.py configs/bam_tio2_sem.json --steps segment,separate,measure,evaluate --seg-method otsu --sep-method watershed_hmax
 
-# Run a single stage module directly
+# 3. Quick smoke test on first N images (optionally skip overlays for speed)
+python run.py configs/decost_synthetic_powder_a.json --limit 5 --no-overlay
+
+# 4. Run a single stage module directly
 python -m pipeline.evaluate configs/bam_tio2_sem.json
 ```
 
-To add a new dataset, copy [`configs/dataset_template.json`](configs/dataset_template.json) and adjust paths, ROI, calibration, and stage options.
+### Adding a New Dataset
 
-## Documentation & Macros
-
-- [MVP Workflow & Beginner Tutorials (中文)](doc/mvp_workflow_and_tutorials.md)
-- [Full Bimodal Workflow Reference (中文)](doc/full_workflow_reference.md)
-- Fiji macros: [`bam_tio2_sem.ijm`](fiji_macros/bam_tio2_sem.ijm) (TiO₂ SEM), [`decost_synthetic_powder.ijm`](fiji_macros/decost_synthetic_powder.ijm) (DeCost synthetic)
+Copy [`configs/dataset_template.json`](configs/dataset_template.json) to `configs/<your_dataset>.json`, follow its built-in `_guide` descriptions to fill in `images_dir`, `roi`, `pixel_size_um`, `mask_dir` / `mask_connectivity`, and stage parameters, then run `python run.py configs/<your_dataset>.json`.
