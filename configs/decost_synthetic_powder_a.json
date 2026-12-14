@@ -10,26 +10,29 @@
   "preprocess": {
     "bg_method": "none",
     "bg_radius": 0,
-    "denoise_method": "median",
-    "denoise_ksize": 3,
+    "denoise_method": "none",
+    "denoise_ksize": 1,
     "clahe": false
   },
   "segment": {
     "method": "otsu",
     "max_hole_area": 150,
-    "min_object_area": 15,
+    "min_object_area": 9,
     "open_radius": 0,
     "close_radius": 0
   },
   "separate": {
     "method": "watershed_edt",
     "dist_sigma": 1.0,
-    "min_distance": 8,
+    "min_distance": 4,
     "h_max": 1.0,
-    "min_area": 15,
+    "min_area": 9,
     "watershed_line": false
   },
   "measure": {
-    "exclude_border": false
+    "exclude_border": false,
+    "min_area_px": 0,
+    "min_solidity": 0.0,
+    "min_circularity": 0.0
   }
 }

@@ -25,7 +25,7 @@ Raw Images ─▶ [1] crop_roi ─▶ [2] preprocess ─▶ [3] segment_mask ─
 - **Safe Grayscale Loading & Preprocessing**: Reads palette TIFFs (`mode='P'`) via `convert('L')` instead of raw palette indices and min-max scales 16-bit inputs. Normalizes polarity (`bright` foreground on dark background), removes uneven illumination using large-kernel morphological White Top-Hat (or Gaussian background subtraction), and suppresses noise with edge-preserving median (or bilateral/Gaussian) filtering.
 - **Foreground Segmentation & Cleanup**: Provides global `Otsu` and local `Adaptive` baselines alongside `Li` (minimum cross-entropy), 3-class `Multi-Otsu`, and automatic `Hysteresis` dual thresholding (`low=Li`, `high=Otsu`) to recover dim SEM particles often missed when bright edges skew Otsu upward. Applies area-limited hole filling (fills interior dark centers without closing inter-particle gaps) and small-object removal.
 - **Touching-Particle Separation**: Computes a Gaussian-smoothed Euclidean Distance Transform (`EDT`), extracts markers via `peak_local_max` (`watershed_edt`) or `H-maxima` suppression (`watershed_hmax`), ensures every connected component receives at least one seed, and applies marker-controlled watershed (with 8-connected `connected` as an unsplit ablation baseline).
-- **Geometry & Quantitative Evaluation**: Extracts `Area`, `Perimeter`, `ECD`, `Feret Max`, `Circularity`, and `Solidity` via `regionprops` and converts to `nm`/`µm` using `pixel_size_um`. Evaluates predictions against `4`/`8`-connected or `uint16` GT masks using Pixel IoU/Dice, count MAE/MAPE, 1-to-1 instance P/R/F1 (`IoU ≥ 0.5`), and two-sample KS tests.
+- **Geometry & Quantitative Evaluation**: Extracts `Area`, `Perimeter`, `ECD`, `Feret Max`, `Circularity`, and `Solidity` via `regionprops` (with optional complete-particle quality gating: `exclude_border`, `min_area_px`, `min_solidity`, `min_circularity`) and converts to `nm`/`µm` using `pixel_size_um`. Evaluates predictions against `4`/`8`-connected or `uint16` GT masks using Pixel IoU/Dice, count MAE/MAPE, 1-to-1 instance P/R/F1 (`IoU ≥ 0.5`), and two-sample KS tests.
 
 ## 3. Usage Guide
 
@@ -41,6 +41,9 @@ pip install -r requirements.txt
 ```text
 classical_baseline/
 ├── run.py                  # Unified 6-stage CLI entry point
+├── ablation.py             # Multi-method ablation runner and report generator
+├── eval_tio2_filter.py     # Complete-particle quality-gating study on BAM TiO2
+├── eval_decost.py          # Mask-free 8-subset PSD evaluation on DeCost2017
 ├── configs/                # Dataset JSON configs + dataset_template.json
 ├── pipeline/               # Stage modules (crop_roi, preprocess, segment_mask, separate_instances, measure, evaluate)
 ├── utils/                  # Shared config loader, safe image I/O, and visualization helpers
@@ -61,6 +64,11 @@ python run.py configs/decost_synthetic_powder_a.json --limit 5 --no-overlay
 
 # 4. Run a single stage module directly
 python -m pipeline.evaluate configs/bam_tio2_sem.json
+
+# 5. Run controlled ablation, TiO2 quality-filter study, or DeCost2017 PSD evaluation
+python ablation.py configs/bam_tio2_sem.json
+python eval_tio2_filter.py configs/bam_tio2_sem.json
+python eval_decost.py --limit 50
 ```
 
 ### Adding a New Dataset
