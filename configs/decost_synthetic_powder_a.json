@@ -1,0 +1,9 @@
+{
+  "name": "decost_synthetic_powder_a",
+  "images_dir": "../dataset/02_Synthetic_Powder/DeCost2017_Synthetic_Powder_SEM/a-lognormal-loc0.1-shape0.5/renders",
+  "mask_dir": null,
+  "roi": null,
+  "mask_apply_roi": false,
+  "pixel_size_um": null,
+  "mask_connectivity": null
+}

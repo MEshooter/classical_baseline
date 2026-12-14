@@ -1,0 +1,9 @@
+{
+  "name": "bam_tio2_sem",
+  "images_dir": "data/Ruhle2021_BAM_TiO2_Agglomerates/Electron Microscopy Images/SEM",
+  "mask_dir": "data/Ruhle2021_BAM_TiO2_Agglomerates/Electron Microscopy Image Masks/TiO2_Masks_Manual_4connected",
+  "roi": [0, 0, 1024, 704],
+  "mask_apply_roi": true,
+  "pixel_size_um": 0.007344,
+  "mask_connectivity": 4
+}
