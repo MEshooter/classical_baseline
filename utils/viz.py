@@ -5,12 +5,13 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
+import cv2
 import matplotlib
 
 matplotlib.use("Agg")
-import matplotlib.patheffects as pe
 import matplotlib.pyplot as plt
 import numpy as np
+from PIL import Image
 from skimage import segmentation
 
 
@@ -155,30 +156,18 @@ def save_numbered_overlay(
     dst_path: str | Path,
     title: str = "",
 ) -> None:
-    """Save original-image overlay annotated with particle IDs at centroids."""
+    """Save native-resolution overlay annotated with particle IDs at centroids."""
+    del title
     dst = Path(dst_path)
     dst.parent.mkdir(parents=True, exist_ok=True)
     vis = render_instance_overlay(gray, labels)
     h, w = labels.shape
-    fig, ax = plt.subplots(figsize=(10.24, 7.04), dpi=120)
-    ax.imshow(vis)
-    stroke = [pe.withStroke(linewidth=1.8, foreground="black")]
+    font, scale = cv2.FONT_HERSHEY_SIMPLEX, 0.38
     for row in rows:
-        ax.text(
-            row["centroid_x"],
-            row["centroid_y"],
-            str(row["particle_id"]),
-            color="white",
-            fontsize=6.5,
-            ha="center",
-            va="center",
-            path_effects=stroke,
-        )
-    ax.set_xlim(0, w)
-    ax.set_ylim(h, 0)
-    ax.axis("off")
-    if title:
-        ax.set_title(title, fontsize=11)
-    fig.tight_layout()
-    fig.savefig(dst, bbox_inches="tight")
-    plt.close(fig)
+        text = str(row["particle_id"])
+        (tw, th), _ = cv2.getTextSize(text, font, scale, 1)
+        tx = int(np.clip(round(row["centroid_x"] - tw / 2), 2, max(2, w - tw - 2)))
+        ty = int(np.clip(round(row["centroid_y"] + th / 2), th + 2, max(th + 2, h - 2)))
+        cv2.putText(vis, text, (tx, ty), font, scale, (0, 0, 0), 2, cv2.LINE_AA)
+        cv2.putText(vis, text, (tx, ty), font, scale, (255, 255, 255), 1, cv2.LINE_AA)
+    Image.fromarray(vis).save(dst)
