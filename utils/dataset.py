@@ -50,6 +50,23 @@ def list_images(folder: Path, exts: set[str] | None = None) -> list[Path]:
     return sorted(p for p in folder.iterdir() if p.is_file() and p.suffix.lower() in allowed)
 
 
+def require_images(folder: Path, hint: str = "") -> list[Path]:
+    """Return sorted image paths in folder or raise FileNotFoundError with an optional hint."""
+    if not folder.is_dir():
+        suffix = f" {hint}" if hint else ""
+        raise FileNotFoundError(f"Directory not found: '{folder}'.{suffix}")
+    files = list_images(folder)
+    if not files:
+        suffix = f" {hint}" if hint else ""
+        raise FileNotFoundError(f"No images found in '{folder}'.{suffix}")
+    return files
+
+
+def build_stem_map(folder: Path) -> dict[str, Path]:
+    """Map filename stem -> path for all images in folder (empty dict if missing)."""
+    return {p.stem: p for p in list_images(folder)} if folder.is_dir() else {}
+
+
 def validate_roi(roi: tuple[int, int, int, int], width: int, height: int) -> tuple[int, int, int, int]:
     """Ensure ROI (x1, y1, x2, y2) stays strictly within image bounds."""
     x1, y1, x2, y2 = roi
