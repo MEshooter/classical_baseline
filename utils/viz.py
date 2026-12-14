@@ -310,15 +310,15 @@ def save_ablation_chart(
     if len(df) == 0:
         return
 
-    labels = [f"{r['segmentation_method']}\n+ {r['separation_method']}" for _, r in df.iterrows()]
+    labels = [f"{r['seg_method']}\n+ {r['sep_method']}" for _, r in df.iterrows()]
     x = np.arange(len(labels))
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(16.0, 5.8), dpi=150)
+    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15.5, 5.5), dpi=150)
 
     metrics = [
-        ("pixel_intersection_over_union", "Pixel Intersection over Union", "#2563eb"),
-        ("instance_precision_macro", "Instance Precision", "#10b981"),
-        ("instance_recall_macro", "Instance Recall", "#f59e0b"),
-        ("instance_f1_macro", "Instance F1 Score", "#dc2626"),
+        ("pixel_iou_mean", "Pixel IoU", "#2563eb"),
+        ("inst_precision_macro", "Inst Prec", "#10b981"),
+        ("inst_recall_macro", "Inst Recall", "#f59e0b"),
+        ("inst_f1_macro", "Inst F1", "#dc2626"),
     ]
     w = 0.2
     for idx, (col, name, color) in enumerate(metrics):
@@ -329,37 +329,37 @@ def save_ablation_chart(
             ax1.text(b.get_x() + b.get_width() / 2, h + 0.015, f"{h:.2f}", ha="center", va="bottom", fontsize=6.8, rotation=90)
     ax1.set_xticks(x)
     ax1.set_xticklabels(labels, fontsize=7.8, rotation=18, ha="right")
-    ax1.set_ylim(0, 1.24)
+    ax1.set_ylim(0, 1.16)
     ax1.set_ylabel("Score", fontsize=10)
     ax1.set_title("Segmentation & Instance Metrics", fontsize=10.5)
     ax1.grid(axis="y", linestyle=":", alpha=0.45)
-    ax1.legend(loc="upper right", fontsize=7.8, ncol=2, frameon=True)
+    ax1.legend(loc="upper right", fontsize=8, ncol=2, frameon=True)
 
-    gt_d50 = float(df["ground_truth_median_diameter_d50"].iloc[0])
-    d50_vals = df["predicted_median_diameter_d50"].to_numpy(dtype=np.float64)
-    ks_vals = df["kolmogorov_smirnov_statistic"].to_numpy(dtype=np.float64)
-    bars2 = ax2.bar(x, d50_vals, width=0.48, color="#3b82f6", alpha=0.78, label=f"Predicted Median Diameter D50 ({unit})")
+    gt_d50 = float(df["gt_d50"].iloc[0])
+    d50_vals = df["pred_d50"].to_numpy(dtype=np.float64)
+    ks_vals = df["ks_statistic"].to_numpy(dtype=np.float64)
+    bars2 = ax2.bar(x, d50_vals, width=0.48, color="#3b82f6", alpha=0.78, label=f"Pred D50 ({unit})")
     for b in bars2:
         h = b.get_height()
         ax2.text(b.get_x() + b.get_width() / 2, max(h * 0.5, 18), f"{h:.1f}", ha="center", va="center", fontsize=8, color="white", fontweight="bold")
-    ax2.axhline(gt_d50, color="#0f172a", linestyle="--", linewidth=1.4, label=f"Ground-Truth Median Diameter D50 ({gt_d50:.1f} {unit})")
+    ax2.axhline(gt_d50, color="#0f172a", linestyle="--", linewidth=1.4, label=f"GT D50 ({gt_d50:.1f} {unit})")
     ax2.set_xticks(x)
     ax2.set_xticklabels(labels, fontsize=7.8, rotation=18, ha="right")
-    ax2.set_ylim(0, max(float(d50_vals.max()), gt_d50) * 1.32)
-    ax2.set_ylabel(f"Median Diameter D50 ({unit})", fontsize=10, color="#1d4ed8")
+    ax2.set_ylim(0, max(float(d50_vals.max()), gt_d50) * 1.25)
+    ax2.set_ylabel(f"D50 ({unit})", fontsize=10, color="#1d4ed8")
     ax2.tick_params(axis="y", labelcolor="#1d4ed8")
     ax2.grid(axis="y", linestyle=":", alpha=0.45)
 
     ax2_r = ax2.twinx()
-    ax2_r.plot(x, ks_vals, color="#dc2626", marker="o", linewidth=1.8, markersize=5, label="Kolmogorov-Smirnov Statistic")
-    ax2_r.set_ylabel("Kolmogorov-Smirnov Statistic (lower is better)", fontsize=10, color="#dc2626")
-    ax2_r.set_ylim(0, max(0.6, float(ks_vals.max()) * 1.32))
+    ax2_r.plot(x, ks_vals, color="#dc2626", marker="o", linewidth=1.8, markersize=5, label="KS Statistic")
+    ax2_r.set_ylabel("KS Statistic (lower is better)", fontsize=10, color="#dc2626")
+    ax2_r.set_ylim(0, max(0.6, float(ks_vals.max()) * 1.25))
     ax2_r.tick_params(axis="y", labelcolor="#dc2626")
-    ax2.set_title("Particle Size Distribution Consistency", fontsize=10.5)
+    ax2.set_title("Particle Size D50 & KS Consistency", fontsize=10.5)
 
     h1, l1 = ax2.get_legend_handles_labels()
     h2, l2 = ax2_r.get_legend_handles_labels()
-    ax2.legend(h1 + h2, l1 + l2, loc="upper right", fontsize=7.6, frameon=True)
+    ax2.legend(h1 + h2, l1 + l2, loc="upper right", fontsize=8, frameon=True)
 
     if title:
         fig.suptitle(title, fontsize=11.5)
