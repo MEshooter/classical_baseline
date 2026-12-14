@@ -59,7 +59,7 @@ python run.py configs/bam_tio2_sem.json
 # 2. Run selected stages and override segmentation/separation methods
 python run.py configs/bam_tio2_sem.json --steps segment,separate,measure,evaluate --seg-method otsu --sep-method watershed_hmax
 
-# 3. Quick smoke test on first N images (optionally skip overlays for speed)
+# 3. Quick test on first N images (optionally skip overlays for speed)
 python run.py configs/decost_synthetic_powder_a.json --limit 5 --no-overlay
 
 # 4. Run a single stage module directly
