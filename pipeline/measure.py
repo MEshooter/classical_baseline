@@ -88,6 +88,29 @@ def measure_labels(
     return rows
 
 
+def filter_particles(
+    rows: list[dict[str, Any]],
+    *,
+    exclude_border: bool = False,
+    min_area_px: float = 0.0,
+    min_solidity: float = 0.0,
+    min_circularity: float = 0.0,
+) -> list[dict[str, Any]]:
+    """Filter measured particle rows to retain complete, well-formed particles."""
+    kept: list[dict[str, Any]] = []
+    for r in rows:
+        if exclude_border and r["touches_border"]:
+            continue
+        if min_area_px > 0 and float(r["area_px"]) < min_area_px:
+            continue
+        if min_solidity > 0 and float(r["solidity"]) < min_solidity:
+            continue
+        if min_circularity > 0 and float(r["circularity"]) < min_circularity:
+            continue
+        kept.append(r)
+    return kept
+
+
 def compute_size_stats(values: np.ndarray) -> dict[str, Any]:
     """Compute count, mean, std, CV, percentiles (D10/D50/D90), and Span for 1D sizes."""
     arr = np.asarray(values, dtype=np.float64)
@@ -147,6 +170,10 @@ def run_measure(
     out_dir: str | Path | None = None,
     save_numbered: bool = True,
     limit: int | None = None,
+    exclude_border: bool | None = None,
+    min_area_px: float | None = None,
+    min_solidity: float | None = None,
+    min_circularity: float | None = None,
 ) -> dict[str, Any]:
     """Measure all instance label maps, export per-image + summary CSV/JSON, and plot PSD & numbered overlays."""
     meta = load_dataset_config(config_path)
@@ -155,7 +182,11 @@ def run_measure(
     used_sep = str(sep_method or (meta.get("separate") or {}).get("method", "watershed_edt"))
     tag = f"{used_seg}__{used_sep}"
     pixel_size_um = meta.get("pixel_size_um")
-    exclude_border = bool((meta.get("measure") or {}).get("exclude_border", False))
+    measure_cfg = meta.get("measure") or {}
+    use_exclude_border = bool(measure_cfg.get("exclude_border", False)) if exclude_border is None else bool(exclude_border)
+    use_min_area = float(measure_cfg.get("min_area_px", 0.0)) if min_area_px is None else float(min_area_px)
+    use_min_solidity = float(measure_cfg.get("min_solidity", 0.0)) if min_solidity is None else float(min_solidity)
+    use_min_circularity = float(measure_cfg.get("min_circularity", 0.0)) if min_circularity is None else float(min_circularity)
 
     src_dir = Path(input_dir).resolve() if input_dir is not None else stage_dir(name, "instances", tag, "labels")
     files = require_images(src_dir, hint=f"Run 'python run.py configs/{name}.json --steps separate' first or pass --input.")
@@ -174,10 +205,19 @@ def run_measure(
     all_rows: list[dict[str, Any]] = []
     image_summaries: list[dict[str, Any]] = []
     numbered_saved = 0
+    raw_count = 0
 
     for src in files:
         labels = load_label_png(src)
-        rows = measure_labels(labels, src.stem, pixel_size_um=pixel_size_um, exclude_border=exclude_border)
+        raw_rows = measure_labels(labels, src.stem, pixel_size_um=pixel_size_um, exclude_border=False)
+        raw_count += len(raw_rows)
+        rows = filter_particles(
+            raw_rows,
+            exclude_border=use_exclude_border,
+            min_area_px=use_min_area,
+            min_solidity=use_min_solidity,
+            min_circularity=use_min_circularity,
+        )
         all_rows.extend(rows)
         pd.DataFrame(rows, columns=cols).to_csv(particles_dir / f"{src.stem}_particles.csv", index=False, encoding="utf-8-sig")
         image_summaries.append(_format_image_summary(src.stem, summarize_group(rows, ecd_col, feret_col), ecd_col, feret_col))
@@ -191,10 +231,21 @@ def run_measure(
     pd.DataFrame(image_summaries).to_csv(out_root / "per_image_summary.csv", index=False, encoding="utf-8-sig")
 
     psd_stats = summarize_group(all_rows, ecd_col, feret_col)
+    kept_count = psd_stats["count"]
     summary = {
         "dataset": name, "tag": tag, "n_images": len(files),
-        "pixel_size_um": pixel_size_um, "exclude_border": exclude_border,
-        "size_unit": unit, "ecd_column": ecd_col, **psd_stats, "numbered_saved": numbered_saved,
+        "pixel_size_um": pixel_size_um, "exclude_border": use_exclude_border,
+        "size_unit": unit, "ecd_column": ecd_col, "raw_count": raw_count,
+        "filter": {
+            "exclude_border": use_exclude_border,
+            "min_area_px": use_min_area,
+            "min_solidity": use_min_solidity,
+            "min_circularity": use_min_circularity,
+            "raw_count": raw_count,
+            "kept_count": kept_count,
+            "retention_rate": round(kept_count / raw_count, 4) if raw_count > 0 else 0.0,
+        },
+        **psd_stats, "numbered_saved": numbered_saved,
     }
     (out_root / "summary.json").write_text(json.dumps(summary, indent=2, ensure_ascii=False), encoding="utf-8")
 
@@ -217,8 +268,24 @@ def main() -> int:
     parser.add_argument("--out", type=Path, default=None, help="Output directory (default: outputs/<name>/measurements/<seg>__<sep>).")
     parser.add_argument("--no-numbered", action="store_true", help="Skip saving numbered particle overlays.")
     parser.add_argument("--limit", type=int, default=None, help="Process at most N label maps.")
+    parser.add_argument("--exclude-border", action="store_true", default=None, help="Exclude particles touching image border.")
+    parser.add_argument("--min-area", type=float, default=None, help="Minimum particle area in pixels.")
+    parser.add_argument("--min-solidity", type=float, default=None, help="Minimum solidity threshold (0-1).")
+    parser.add_argument("--min-circularity", type=float, default=None, help="Minimum circularity threshold (0-1).")
     args = parser.parse_args()
-    run_measure(args.config, seg_method=args.seg_method, sep_method=args.sep_method, input_dir=args.input, out_dir=args.out, save_numbered=not args.no_numbered, limit=args.limit)
+    run_measure(
+        args.config,
+        seg_method=args.seg_method,
+        sep_method=args.sep_method,
+        input_dir=args.input,
+        out_dir=args.out,
+        save_numbered=not args.no_numbered,
+        limit=args.limit,
+        exclude_border=args.exclude_border,
+        min_area_px=args.min_area,
+        min_solidity=args.min_solidity,
+        min_circularity=args.min_circularity,
+    )
     return 0
 
 

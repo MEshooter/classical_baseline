@@ -12,7 +12,7 @@
     "preprocess": "bg_method: none|tophat|gaussian；denoise_method: none|median|bilateral|gaussian；clahe: true|false",
     "segment": "method: otsu|li|multiotsu|hysteresis|adaptive；max_hole_area(-1=全填,0=不填)；min_object_area",
     "separate": "method: connected|watershed_edt|watershed_hmax；dist_sigma；min_distance；h_max；min_area；watershed_line",
-    "measure": "exclude_border: true=剔除触及图像边缘的颗粒，false=保留全部颗粒"
+    "measure": "exclude_border: true=剔除触边颗粒; min_area_px/min_solidity/min_circularity: 完整颗粒筛选阈值(0=不过滤)"
   },
   "name": "my_dataset_name",
   "images_dir": "../dataset/01_Particle_SEM/YourDataset/images",
@@ -46,6 +46,9 @@
     "watershed_line": false
   },
   "measure": {
-    "exclude_border": false
+    "exclude_border": false,
+    "min_area_px": 0,
+    "min_solidity": 0.0,
+    "min_circularity": 0.0
   }
 }
