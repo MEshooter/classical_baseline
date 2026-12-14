@@ -13,5 +13,12 @@
     "denoise_method": "median",
     "denoise_ksize": 3,
     "clahe": false
+  },
+  "segment": {
+    "method": "otsu",
+    "max_hole_area": 150,
+    "min_object_area": 15,
+    "open_radius": 0,
+    "close_radius": 0
   }
 }
