@@ -5,8 +5,12 @@ from __future__ import annotations
 import argparse
 import json
 import math
+import sys
 from pathlib import Path
 from typing import Any
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import numpy as np
 import pandas as pd
@@ -122,7 +126,7 @@ def run_measure(
     exclude_border = bool((meta.get("measure") or {}).get("exclude_border", False))
 
     src_dir = Path(input_dir).resolve() if input_dir is not None else stage_dir(name, "instances", tag, "labels")
-    files = require_images(src_dir, hint=f"Run 'python separate_instances.py configs/{name}.json' first or pass --input.")
+    files = require_images(src_dir, hint=f"Run 'python run.py configs/{name}.json --steps separate' first or pass --input.")
     if limit is not None:
         files = files[:limit]
 

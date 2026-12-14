@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 from typing import Any, Callable
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import cv2
 import numpy as np
@@ -117,7 +121,7 @@ def run_segment_mask(
     seg_method = str(method or cfg.get("method", "otsu"))
 
     src_dir = Path(input_dir).resolve() if input_dir is not None else stage_dir(name, "preprocessed", "images")
-    files = require_images(src_dir, hint=f"Run 'python preprocess.py configs/{name}.json' first or pass --input.")
+    files = require_images(src_dir, hint=f"Run 'python run.py configs/{name}.json --steps preprocess' first or pass --input.")
     if limit is not None:
         files = files[:limit]
 

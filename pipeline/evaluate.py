@@ -4,8 +4,12 @@ from __future__ import annotations
 
 import argparse
 import json
+import sys
 from pathlib import Path
 from typing import Any
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import numpy as np
 import pandas as pd
@@ -13,7 +17,7 @@ from PIL import Image
 from scipy import stats
 from skimage import measure
 
-from measure import _choose_ecd_column, compute_size_stats, measure_labels
+from pipeline.measure import _choose_ecd_column, compute_size_stats, measure_labels
 from utils.dataset import build_stem_map, load_dataset_config, require_images, stage_dir, validate_roi
 from utils.image_io import load_label_png
 from utils.viz import save_psd_comparison
@@ -147,7 +151,7 @@ def run_evaluate(
         return {"dataset": name, "skipped": True}
 
     pred_dir = Path(input_dir).resolve() if input_dir is not None else stage_dir(name, "instances", tag, "labels")
-    pred_files = require_images(pred_dir, hint=f"Run 'python separate_instances.py configs/{name}.json' first or pass --input.")
+    pred_files = require_images(pred_dir, hint=f"Run 'python run.py configs/{name}.json --steps separate' first or pass --input.")
     if limit is not None:
         pred_files = pred_files[:limit]
 

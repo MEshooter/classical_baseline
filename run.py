@@ -7,12 +7,12 @@ import time
 from pathlib import Path
 from typing import Any, Iterable
 
-from crop_roi import run_crop_roi
-from evaluate import run_evaluate
-from measure import run_measure
-from preprocess import run_preprocess
-from segment_mask import run_segment_mask
-from separate_instances import run_separate_instances
+from pipeline.crop_roi import run_crop_roi
+from pipeline.evaluate import run_evaluate
+from pipeline.measure import run_measure
+from pipeline.preprocess import run_preprocess
+from pipeline.segment_mask import run_segment_mask
+from pipeline.separate_instances import run_separate_instances
 
 ALL_STEPS: tuple[str, ...] = ("roi", "preprocess", "segment", "separate", "measure", "evaluate")
 

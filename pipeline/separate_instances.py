@@ -3,9 +3,13 @@
 from __future__ import annotations
 
 import argparse
+import sys
 import warnings
 from pathlib import Path
 from typing import Any, Callable
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import cv2
 import numpy as np
@@ -123,7 +127,7 @@ def run_separate_instances(
     sep_method = str(method or sep_cfg.get("method", "watershed_edt"))
 
     src_dir = Path(input_dir).resolve() if input_dir is not None else stage_dir(name, "masks", used_seg, "images")
-    files = require_images(src_dir, hint=f"Run 'python segment_mask.py configs/{name}.json --method {used_seg}' first or pass --input.")
+    files = require_images(src_dir, hint=f"Run 'python run.py configs/{name}.json --steps segment --seg-method {used_seg}' first or pass --input.")
     if limit is not None:
         files = files[:limit]
 

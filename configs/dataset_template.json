@@ -1,0 +1,51 @@
+{
+  "_guide": {
+    "usage": "复制本文件并重命名为 configs/<your_dataset>.json 后删除 _guide（保留也不影响程序运行）",
+    "paths": "相对路径均相对于 classical_baseline/ 目录解析，也可填绝对路径",
+    "roi": "[x1, y1, x2, y2] 裁切像素区域（用于去除底部信息栏）；无信息栏填 null",
+    "mask_dir": "手工/标准真值掩膜目录；无真值填 null（evaluate 阶段将自动跳过）",
+    "mask_apply_roi": "true=真值掩膜仍带信息栏需按 roi 同步裁切；false=真值已是裁切后尺寸",
+    "pixel_size_um": "物理标定比例（微米/像素，如 7.344 nm/px 填 0.007344）；未标定填 null（以 px 统计）",
+    "mask_connectivity": "二值真值连通域解析方式：4（仅4-连通，如 BAM TiO2）/ 8 / null（直接读取 uint16 实例 ID 图）",
+    "mask_suffix": "真值文件名相对原图 stem 的后缀，如 1908248_m.tif 填 \"_m\"；同名填 \"\"",
+    "foreground_polarity": "\"bright\"（暗底亮颗粒，绝大多数 SEM）或 \"dark\"（亮底暗颗粒，将自动反色）",
+    "preprocess": "bg_method: none|tophat|gaussian；denoise_method: none|median|bilateral|gaussian；clahe: true|false",
+    "segment": "method: otsu|li|multiotsu|hysteresis|adaptive；max_hole_area(-1=全填,0=不填)；min_object_area",
+    "separate": "method: connected|watershed_edt|watershed_hmax；dist_sigma；min_distance；h_max；min_area；watershed_line",
+    "measure": "exclude_border: true=剔除触及图像边缘的颗粒，false=保留全部颗粒"
+  },
+  "name": "my_dataset_name",
+  "images_dir": "../dataset/01_Particle_SEM/YourDataset/images",
+  "mask_dir": null,
+  "roi": null,
+  "mask_apply_roi": false,
+  "pixel_size_um": null,
+  "mask_connectivity": 4,
+  "mask_suffix": "",
+  "foreground_polarity": "bright",
+  "preprocess": {
+    "bg_method": "tophat",
+    "bg_radius": 45,
+    "denoise_method": "median",
+    "denoise_ksize": 3,
+    "clahe": false
+  },
+  "segment": {
+    "method": "otsu",
+    "max_hole_area": 150,
+    "min_object_area": 15,
+    "open_radius": 0,
+    "close_radius": 0
+  },
+  "separate": {
+    "method": "watershed_edt",
+    "dist_sigma": 1.0,
+    "min_distance": 6,
+    "h_max": 1.0,
+    "min_area": 15,
+    "watershed_line": false
+  },
+  "measure": {
+    "exclude_border": false
+  }
+}

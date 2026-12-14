@@ -3,8 +3,12 @@
 from __future__ import annotations
 
 import argparse
+import sys
 from pathlib import Path
 from typing import Any
+
+if __package__ in (None, ""):
+    sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import cv2
 import numpy as np
@@ -79,7 +83,7 @@ def run_preprocess(
         src_dir = stage_dir(name, "roi", "images")
     else:
         src_dir = meta["images_dir"]
-    files = require_images(src_dir, hint=f"Run 'python crop_roi.py configs/{name}.json' first or pass --input.")
+    files = require_images(src_dir, hint=f"Run 'python run.py configs/{name}.json --steps roi' first or pass --input.")
     if limit is not None:
         files = files[:limit]
 
