@@ -5,5 +5,13 @@
   "roi": null,
   "mask_apply_roi": false,
   "pixel_size_um": null,
-  "mask_connectivity": null
+  "mask_connectivity": null,
+  "foreground_polarity": "bright",
+  "preprocess": {
+    "bg_method": "none",
+    "bg_radius": 0,
+    "denoise_method": "median",
+    "denoise_ksize": 3,
+    "clahe": false
+  }
 }

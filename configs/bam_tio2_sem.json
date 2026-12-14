@@ -5,5 +5,13 @@
   "roi": [0, 0, 1024, 704],
   "mask_apply_roi": true,
   "pixel_size_um": 0.007344,
-  "mask_connectivity": 4
+  "mask_connectivity": 4,
+  "foreground_polarity": "bright",
+  "preprocess": {
+    "bg_method": "tophat",
+    "bg_radius": 45,
+    "denoise_method": "median",
+    "denoise_ksize": 3,
+    "clahe": false
+  }
 }
