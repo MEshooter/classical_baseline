@@ -264,7 +264,7 @@ def _save_charts(
             g_d50, p_d50, color=THEME["orange_deep"], edgecolor="white",
             linewidth=1.0, marker="s", s=72, label=rf"{primary} ($R^2={r2_p:.3f}$)" if r2_p else primary, zorder=4,
         )
-    offsets = [(7, 5), (-11, 5), (7, -6), (-12, -4)]
+    offsets = [(9, 2), (-11, 2), (9, -5), (-11, -2), (9, -1), (-11, 2), (9, -4), (9, 2)]
     for i, (sid, gx, py) in enumerate(zip(pri_df["short_id"], g_d50, p_d50)):
         ox, oy = offsets[i % len(offsets)]
         ax.annotate(sid, (gx, py), textcoords="offset points", xytext=(ox, oy), fontsize=8.8, fontweight="bold", color=THEME["ink"])
