@@ -59,8 +59,8 @@ python run.py configs/bam_tio2_sem.json
 # 2. Run selected stages and override segmentation/separation methods
 python run.py configs/bam_tio2_sem.json --steps segment,separate,measure,evaluate --seg-method otsu --sep-method watershed_hmax
 
-# 3. Quick test on first N images (optionally skip overlays for speed)
-python run.py configs/decost_synthetic_powder_a.json --limit 5 --no-overlay
+# 3. Quick test on first N images (`output.*` / `save_intermediate` configured in JSON, or override via CLI)
+python run.py configs/decost_synthetic_powder_a.json --limit 10 --no-overlay
 
 # 4. Run a single stage module directly
 python -m pipeline.evaluate configs/bam_tio2_sem.json
@@ -79,3 +79,10 @@ Copy [`configs/dataset_template.json`](configs/dataset_template.json) to `config
 
 - **Real SEM (`Ruhle2021_BAM_TiO2_Agglomerates`)**: https://doi.org/10.5281/zenodo.4563942 — Rühle et al., *Scientific Reports*, 11, 4942, 2021 (https://doi.org/10.1038/s41598-021-84287-6). Extract to `data/Ruhle2021_BAM_TiO2_Agglomerates/` for [`configs/bam_tio2_sem.json`](configs/bam_tio2_sem.json).
 - **Synthetic Powder (`DeCost2017_Synthetic_Powder_SEM`)**: https://doi.org/10.17632/tj4syyj9mr.1 — DeCost & Holm, *Comput. Mater. Sci.*, 126, 438–445, 2017. Extract to `data/DeCost2017_Synthetic_Powder_SEM/` for [`configs/decost_2017_suite.json`](configs/decost_2017_suite.json).
+
+## 4. Baseline Benchmark Summary
+
+| Benchmark | Setup | Key Results |
+| :--- | :--- | :--- |
+| **BAM TiO₂** (40 real SEM, 4-conn GT) | `hysteresis__watershed_edt` | `Pixel IoU = 0.9021`, `Inst F1 = 0.504` (5× over unsplit `connected`); quality gating (`moderate`/`strict`) reduces same-gate `D50 Rel%` from `+49.4%` to `+25.4%` / `+17.6%` (`Norm KS = 0.0495`) |
+| **DeCost2017** (8 subsets × 50 = 400 imgs, 3D JSON `size_gt`) | `otsu__watershed_edt` | `complete` gate (`Ret 83.6%`) achieves `Mean \|D50 Rel%\| = 9.60%` (vs `13.17%` raw), `Norm KS = 0.0265`, cross-subset `D50 R² = 0.974`, `Span R² = 0.989`, `Rep CV = 3.79%` |

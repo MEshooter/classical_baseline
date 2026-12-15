@@ -59,8 +59,8 @@ python run.py configs/bam_tio2_sem.json
 # 2. 仅重跑指定阶段，并切换分割/分离方法做消融对比
 python run.py configs/bam_tio2_sem.json --steps segment,separate,measure,evaluate --seg-method otsu --sep-method watershed_hmax
 
-# 3. 新数据集抽样快速验证（--no-overlay 可跳过原图叠加与编号图以提速）
-python run.py configs/decost_synthetic_powder_a.json --limit 5 --no-overlay
+# 3. 新数据集抽样快速验证（`output.*` 与 `save_intermediate` 由 JSON 控制，亦可用 CLI 参数临时覆盖）
+python run.py configs/decost_synthetic_powder_a.json --limit 10 --no-overlay
 
 # 4. 单独运行某个阶段模块
 python -m pipeline.evaluate configs/bam_tio2_sem.json
@@ -79,3 +79,10 @@ python batch_eval.py configs/decost_2017_suite.json --limit 50
 
 - **真实电镜（`Ruhle2021_BAM_TiO2_Agglomerates`）**：https://doi.org/10.5281/zenodo.4563942 — Rühle 等, *Scientific Reports*, 11, 4942, 2021（https://doi.org/10.1038/s41598-021-84287-6）。解压至 `data/Ruhle2021_BAM_TiO2_Agglomerates/` 即可直接运行 [`configs/bam_tio2_sem.json`](configs/bam_tio2_sem.json)。
 - **合成粉末（`DeCost2017_Synthetic_Powder_SEM`）**：https://doi.org/10.17632/tj4syyj9mr.1 — DeCost & Holm, *Comput. Mater. Sci.*, 126, 438–445, 2017。解压至 `data/DeCost2017_Synthetic_Powder_SEM/` 即可直接运行 [`configs/decost_2017_suite.json`](configs/decost_2017_suite.json)。
+
+## 4. 基线结果概览
+
+| 基准测试 | 主配置组合 | 核心指标结论 |
+| :--- | :--- | :--- |
+| **BAM TiO₂**（40 张真实 SEM，4-连通真值） | `hysteresis__watershed_edt` | `Pixel IoU = 0.9021`，`Inst F1 = 0.504`（较不切分 `connected` 提升 5 倍）；完整颗粒筛选（`moderate`/`strict`）将同口径 `D50 Rel%` 由 `+49.4%` 降至 `+25.4%` / `+17.6%`（`Norm KS = 0.0495`） |
+| **DeCost2017**（8 子集 × 50 图 = 400 图，3D `size_gt`） | `otsu__watershed_edt` | `complete` 门控（保留 `83.6%`）下 `Mean \|D50 Rel%\| = 9.60%`（原始 `13.17%`），`Norm KS = 0.0265`，跨子集 `D50 R² = 0.974`、`Span R² = 0.989`、`Rep CV = 3.79%` |
