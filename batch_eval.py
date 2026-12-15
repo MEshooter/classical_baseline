@@ -7,10 +7,6 @@ import json
 from pathlib import Path
 from typing import Any
 
-import matplotlib
-
-matplotlib.use("Agg")
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 from scipy import stats
@@ -26,7 +22,7 @@ from pipeline.evaluate import (
 from pipeline.measure import choose_ecd_column, compute_size_stats, filter_particles, measure_labels
 from run import run_pipeline
 from utils.dataset import build_stem_map, list_images, load_suite_config, stage_dir
-from utils.viz import THEME, plot_accent_line, style_axes
+from utils.viz import THEME, fmt_unit, new_figure, plot_accent_line, save_figure, style_axes
 
 
 def _normalize_regimes(raw: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
@@ -231,7 +227,7 @@ def _sample_convergence(
     return curve
 
 
-def _save_chart(
+def _save_charts(
     df: pd.DataFrame,
     cross: dict[str, Any],
     regimes: list[dict[str, Any]],
@@ -239,64 +235,67 @@ def _save_chart(
     conv: list[dict[str, Any]],
     unit: str,
     suite_name: str,
-    dst_path: Path,
-) -> None:
-    """Plot 2x2 suite summary figure in warm orange DeepSeek style."""
-    fig, axes = plt.subplots(2, 2, figsize=(13.0, 9.8), dpi=150)
-    fig.patch.set_facecolor("white")
+    out_dir: Path,
+) -> list[Path]:
+    """Save 4 standalone suite summary figures (1920x1320 @ 300 DPI)."""
+    u = fmt_unit(unit)
     primary = regimes[1]["name"] if len(regimes) > 1 else regimes[0]["name"]
     raw_name = regimes[0]["name"]
     raw_df = df[df["regime"] == raw_name]
     pri_df = df[df["regime"] == primary]
 
     # 1. Cross-subset D50 correlation
-    ax = axes[0, 0]
+    fig, ax = new_figure()
     style_axes(ax, grid_axis="both")
     g_d50 = raw_df["gt_d50"].to_numpy(float)
     r_d50 = raw_df["pred_d50"].to_numpy(float)
     p_d50 = pri_df["pred_d50"].to_numpy(float)
     lo = min(g_d50.min(), r_d50.min(), p_d50.min()) * 0.92
     hi = max(g_d50.max(), r_d50.max(), p_d50.max()) * 1.06
-    ax.plot([lo, hi], [lo, hi], "--", color=THEME["ink_muted"], linewidth=1.3, label="1:1 (y = x)")
+    ax.plot([lo, hi], [lo, hi], "--", color=THEME["ink_muted"], linewidth=1.3, label=r"$1:1\ (y = x)$")
     r2_r = cross[raw_name]["correlations"].get("d50", {}).get("r2")
     r2_p = cross[primary]["correlations"].get("d50", {}).get("r2")
     ax.scatter(
         g_d50, r_d50, color=THEME["orange_soft"], edgecolor=THEME["orange_deep"],
-        linewidth=0.9, marker="o", s=64, label=f"{raw_name} (R2={r2_r:.3f})" if r2_r else raw_name, zorder=3,
+        linewidth=0.9, marker="o", s=64, label=rf"{raw_name} ($R^2={r2_r:.3f}$)" if r2_r else raw_name, zorder=3,
     )
     if primary != raw_name:
         ax.scatter(
             g_d50, p_d50, color=THEME["orange_deep"], edgecolor="white",
-            linewidth=1.0, marker="s", s=72, label=f"{primary} (R2={r2_p:.3f})" if r2_p else primary, zorder=4,
+            linewidth=1.0, marker="s", s=72, label=rf"{primary} ($R^2={r2_p:.3f}$)" if r2_p else primary, zorder=4,
         )
-    offsets = [(7, -4), (-11, 5), (7, -6), (7, 4)]
+    offsets = [(7, 5), (-11, 5), (7, -6), (-12, -4)]
     for i, (sid, gx, py) in enumerate(zip(pri_df["short_id"], g_d50, p_d50)):
         ox, oy = offsets[i % len(offsets)]
-        ax.annotate(sid, (gx, py), textcoords="offset points", xytext=(ox, oy), fontsize=8.5, fontweight="bold", color=THEME["ink"])
+        ax.annotate(sid, (gx, py), textcoords="offset points", xytext=(ox, oy), fontsize=8.8, fontweight="bold", color=THEME["ink"])
     ax.set_xlim(lo, hi)
     ax.set_ylim(lo, hi)
-    ax.set_xlabel(f"GT D50 ({unit})", fontsize=10, color=THEME["ink"])
-    ax.set_ylabel(f"Pred D50 ({unit})", fontsize=10, color=THEME["ink"])
-    ax.set_title("Cross-Subset D50 Sensitivity", fontsize=11, color=THEME["ink"])
-    ax.legend(fontsize=8.5, loc="upper left", frameon=False)
+    ax.set_xlabel(rf"GT $D_{{50}}$ ({u})", color=THEME["ink"])
+    ax.set_ylabel(rf"Pred $D_{{50}}$ ({u})", color=THEME["ink"])
+    ax.set_title(rf"{suite_name} | Cross-Subset $D_{{50}}$ Sensitivity", color=THEME["ink"], pad=8)
+    ax.legend(loc="upper left", frameon=False)
+    p1 = save_figure(fig, out_dir / "batch_d50_sensitivity.png")
 
-    # 2. Cross-subset Span grouped bars (DeepSeek hatched accent style)
-    ax = axes[0, 1]
+    # 2. Cross-subset Span grouped bars
+    fig, ax = new_figure()
     style_axes(ax, grid_axis="y")
     x = np.arange(len(raw_df))
     w = 0.26 if primary != raw_name else 0.36
     ax.bar(x - w, raw_df["gt_span"], width=w, color=THEME["gray_bar"], edgecolor=THEME["gray_edge"], linewidth=0.6, label="GT")
     ax.bar(x, raw_df["pred_span"], width=w, color=THEME["orange_soft"], edgecolor="white", linewidth=0.6, label=raw_name)
+    max_span = float(max(raw_df["gt_span"].max(), raw_df["pred_span"].max(), pri_df["pred_span"].max()))
     if primary != raw_name:
         ax.bar(x + w, pri_df["pred_span"], width=w, color=THEME["orange_deep"], hatch="////", edgecolor="white", linewidth=0.7, label=primary)
     ax.set_xticks(x)
-    ax.set_xticklabels(raw_df["short_id"].tolist(), fontsize=9.5, color=THEME["ink"])
-    ax.set_ylabel("Span = (D90 - D10) / D50", fontsize=10, color=THEME["ink"])
-    ax.set_title("Scale-Free PSD Width (Span) Across Subsets", fontsize=11, color=THEME["ink"], pad=24)
-    ax.legend(fontsize=8.5, loc="lower center", bbox_to_anchor=(0.5, 1.01), ncol=3, frameon=False)
+    ax.set_xticklabels(raw_df["short_id"].tolist(), color=THEME["ink"])
+    ax.set_ylim(0, max_span * 1.18)
+    ax.set_ylabel(r"$\mathrm{Span} = (D_{90} - D_{10}) / D_{50}$", color=THEME["ink"])
+    ax.set_title(f"{suite_name} | Scale-Free PSD Width Across Subsets", color=THEME["ink"], pad=8)
+    ax.legend(loc="upper center", ncol=3, frameon=False)
+    p2 = save_figure(fig, out_dir / "batch_span_comparison.png")
 
     # 3. Normalized CDF for narrowest vs widest GT subset
-    ax = axes[1, 0]
+    fig, ax = new_figure()
     style_axes(ax, grid_axis="both")
     ordered = raw_df.sort_values("gt_span")["subset"].tolist()
     pick = [ordered[0], ordered[-1]] if len(ordered) >= 2 else ordered
@@ -319,31 +318,28 @@ def _save_chart(
             s = np.sort(arr / np.median(arr))
             ax.plot(s, np.arange(1, s.size + 1) / s.size * 100.0, color=col, linestyle=ls, linewidth=lw, label=f"{short} {label}")
     ax.set_xlim(0.2, 2.5)
-    ax.set_xlabel("Normalized Diameter (D / D50)", fontsize=10, color=THEME["ink"])
-    ax.set_ylabel("Cumulative (%)", fontsize=10, color=THEME["ink"])
-    ax.set_title("Normalized PSD Shape (Narrowest vs Widest Subset)", fontsize=11, color=THEME["ink"])
-    ax.legend(fontsize=8.0, loc="lower right", frameon=False)
+    ax.set_xlabel(r"Normalized Diameter ($D / D_{50}$)", color=THEME["ink"])
+    ax.set_ylabel("Cumulative Percentage (%)", color=THEME["ink"])
+    ax.set_title(f"{suite_name} | Normalized PSD Shape (Narrowest vs Widest)", color=THEME["ink"], pad=8)
+    ax.legend(fontsize=8.2, loc="lower right", frameon=False)
+    p3 = save_figure(fig, out_dir / "batch_norm_cdf.png")
 
     # 4. Sample-size convergence on first subset
-    ax = axes[1, 1]
+    fig, ax = new_figure()
     style_axes(ax, grid_axis="y")
     ns = [c["n_images"] for c in conv]
     means = np.array([c["boot_mean"] for c in conv])
     stds = np.array([c["boot_std"] for c in conv])
-    ax.fill_between(ns, means - stds, means + stds, color=THEME["orange_pale"], alpha=0.75, label="Bootstrap ±1 Std")
-    plot_accent_line(ax, ns, [c["cum_d50"] for c in conv], label=f"Cumulative {primary} D50", color=THEME["orange_deep"], marker="o")
+    ax.fill_between(ns, means - stds, means + stds, color=THEME["orange_pale"], alpha=0.75, label=r"Bootstrap $\pm 1\sigma$")
+    plot_accent_line(ax, ns, [c["cum_d50"] for c in conv], label=rf"Cumulative {primary} $D_{{50}}$", color=THEME["orange_deep"], marker="o")
     if conv and conv[0]["gt_d50"] is not None:
-        ax.axhline(conv[0]["gt_d50"], color=THEME["line_gray"], linestyle="--", linewidth=1.5, label=f"GT D50 ({conv[0]['gt_d50']:.2f} {unit})")
-    ax.set_xlabel("Number of Images Sampled (First Subset)", fontsize=10, color=THEME["ink"])
-    ax.set_ylabel(f"D50 ({unit})", fontsize=10, color=THEME["ink"])
-    ax.set_title("Sampling Convergence & Repeatability", fontsize=11, color=THEME["ink"])
-    ax.legend(fontsize=8.5, loc="best", frameon=False)
-
-    fig.suptitle(f"{suite_name} Multi-Subset Batch Evaluation ({len(raw_df)} subsets)", fontsize=13, color=THEME["ink"])
-    fig.tight_layout()
-    dst_path.parent.mkdir(parents=True, exist_ok=True)
-    fig.savefig(dst_path, bbox_inches="tight")
-    plt.close(fig)
+        ax.axhline(conv[0]["gt_d50"], color=THEME["line_gray"], linestyle="--", linewidth=1.5, label=rf"GT $D_{{50}}$ ({conv[0]['gt_d50']:.2f} {u})")
+    ax.set_xlabel("Number of Images Sampled (First Subset)", color=THEME["ink"])
+    ax.set_ylabel(rf"$D_{{50}}$ ({u})", color=THEME["ink"])
+    ax.set_title(f"{suite_name} | Sampling Convergence & Repeatability", color=THEME["ink"], pad=8)
+    ax.legend(loc="best", frameon=False)
+    p4 = save_figure(fig, out_dir / "batch_convergence.png")
+    return [p1, p2, p3, p4]
 
 
 def _save_report(
@@ -440,7 +436,7 @@ def main() -> int:
     out_dir.mkdir(parents=True, exist_ok=True)
     df.to_csv(out_dir / "batch_summary.csv", index=False, encoding="utf-8-sig")
     (out_dir / "cross_subset_metrics.json").write_text(json.dumps(cross, indent=2, ensure_ascii=False), encoding="utf-8")
-    _save_chart(df, cross, regimes, subset_arrays, conv_curve, unit, suite_name, out_dir / "batch_comparison.png")
+    _save_charts(df, cross, regimes, subset_arrays, conv_curve, unit, suite_name, out_dir)
     _save_report(df, cross, regimes, suite_name, tag, unit, out_dir / "batch_report.md")
 
     print(f"\n[{suite_name}] batch evaluation complete ({len(subsets)} subsets, {tag}) -> {out_dir}")

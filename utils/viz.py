@@ -14,6 +14,21 @@ import numpy as np
 from PIL import Image
 from skimage import segmentation
 
+FIG_SIZE: tuple[float, float] = (6.4, 4.4)
+FIG_DPI: int = 300
+
+plt.rcParams.update({
+    "font.family": "serif",
+    "font.serif": ["Times New Roman", "SimSun", "DejaVu Serif"],
+    "mathtext.fontset": "stix",
+    "axes.unicode_minus": False,
+    "axes.titlesize": 11.5,
+    "axes.labelsize": 10.5,
+    "xtick.labelsize": 9.5,
+    "ytick.labelsize": 9.5,
+    "legend.fontsize": 9.0,
+})
+
 THEME: dict[str, str] = {
     "orange_pale": "#FDE2C4",
     "orange_soft": "#FDBA74",
@@ -43,7 +58,7 @@ def style_axes(ax: Any, *, dual_right: bool = False, grid_axis: str = "y") -> No
         ax.grid(True, axis=grid_axis, color=THEME["grid"], linewidth=0.75, linestyle="-", alpha=0.9)
     else:
         ax.grid(False)
-    ax.tick_params(colors=THEME["ink"], labelsize=9, width=1.0, length=4)
+    ax.tick_params(colors=THEME["ink"], labelsize=9.5, width=1.0, length=4)
 
 
 def style_right_axes(ax_r: Any) -> None:
@@ -53,7 +68,29 @@ def style_right_axes(ax_r: Any) -> None:
     ax_r.spines["right"].set_color(THEME["ink"])
     ax_r.spines["right"].set_linewidth(1.15)
     ax_r.grid(False)
-    ax_r.tick_params(colors=THEME["ink"], labelsize=9, width=1.0, length=4)
+    ax_r.tick_params(colors=THEME["ink"], labelsize=9.5, width=1.0, length=4)
+
+
+def fmt_unit(unit: str) -> str:
+    """Format length unit cleanly in Mathtext (e.g., um -> $\\mu\\mathrm{m}$)."""
+    return r"$\mu\mathrm{m}$" if unit == "um" else unit
+
+
+def new_figure() -> tuple[Any, Any]:
+    """Create a standalone figure using the unified paper canvas size and 300 DPI."""
+    fig, ax = plt.subplots(figsize=FIG_SIZE, dpi=FIG_DPI)
+    fig.patch.set_facecolor("white")
+    return fig, ax
+
+
+def save_figure(fig: Any, dst_path: str | Path) -> Path:
+    """Save figure with exact fixed pixel dimensions (1920x1320 at 300 DPI)."""
+    dst = Path(dst_path)
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    fig.tight_layout(pad=1.0)
+    fig.savefig(dst, dpi=FIG_DPI, facecolor="white")
+    plt.close(fig)
+    return dst
 
 
 def annotate_pill(
@@ -187,65 +224,58 @@ def save_size_distribution(
     unit: str,
     dst_path: str | Path,
     title: str = "",
-) -> None:
-    """Save particle ECD histogram + cumulative distribution (CDF) with D10/D50/D90 markers."""
-    dst = Path(dst_path)
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    fig, ax1 = plt.subplots(figsize=(8.4, 4.8), dpi=150)
-    fig.patch.set_facecolor("white")
-
+) -> Path:
+    """Save standalone particle ECD histogram + CDF (1920x1320 @ 300 DPI)."""
+    fig, ax1 = new_figure()
     if len(values) == 0:
         ax1.text(0.5, 0.5, "No particles measured", ha="center", va="center", color=THEME["ink"])
         ax1.axis("off")
-        fig.savefig(dst, bbox_inches="tight")
-        plt.close(fig)
-        return
+        return save_figure(fig, dst_path)
 
+    u = fmt_unit(unit)
     style_axes(ax1, dual_right=True, grid_axis="y")
     bins = min(40, max(12, int(np.sqrt(len(values)))))
     ax1.hist(values, bins=bins, color=THEME["orange_mid"], alpha=0.88, edgecolor="white", linewidth=0.7)
-    ax1.set_xlabel(f"Equivalent Circular Diameter ({unit})", fontsize=10, color=THEME["ink"])
-    ax1.set_ylabel("Particle Count", fontsize=10, color=THEME["ink"])
+    ax1.set_xlabel(f"Equivalent Circular Diameter ({u})", color=THEME["ink"])
+    ax1.set_ylabel("Particle Count", color=THEME["ink"])
 
     ax2 = ax1.twinx()
     style_right_axes(ax2)
     sorted_vals = np.sort(values)
     cdf = np.arange(1, len(sorted_vals) + 1) / len(sorted_vals) * 100.0
     ax2.plot(sorted_vals, cdf, color=THEME["line_gray"], linewidth=2.1, label="Cumulative (%)")
-    ax2.set_ylabel("Cumulative Percentage (%)", fontsize=10, color=THEME["ink"])
+    ax2.set_ylabel("Cumulative Percentage (%)", color=THEME["ink"])
     ax2.set_ylim(0, 104)
 
-    for key, ls, col, lw in (
-        ("d10", "--", THEME["orange_soft"], 1.3),
-        ("d50", "-", THEME["orange_deep"], 1.7),
-        ("d90", "--", THEME["orange_dark"], 1.3),
+    for tag_tex, key, ls, col, lw in (
+        ("D_{10}", "d10", "--", THEME["orange_soft"], 1.3),
+        ("D_{50}", "d50", "-", THEME["orange_deep"], 1.7),
+        ("D_{90}", "d90", "--", THEME["orange_dark"], 1.3),
     ):
         val = stats.get(key)
         if val is not None:
-            ax1.axvline(val, color=col, linestyle=ls, linewidth=lw, label=f"{key.upper()}={val:.1f}")
+            ax1.axvline(val, color=col, linestyle=ls, linewidth=lw, label=rf"${tag_tex} = {val:.1f}$")
 
     summary_txt = (
-        f"N = {stats['count']}\n"
-        f"Mean = {stats['mean']:.1f} ± {stats['std']:.1f} {unit}\n"
-        f"D10 / D50 / D90 = {stats['d10']:.1f} / {stats['d50']:.1f} / {stats['d90']:.1f} {unit}\n"
-        f"Span = {stats['span']:.3f} | CV = {stats['cv']:.3f}"
+        f"$N = {stats['count']}$\n"
+        f"$\\mathrm{{Mean}} = {stats['mean']:.1f} \\pm {stats['std']:.1f}$ {u}\n"
+        f"$D_{{10}} / D_{{50}} / D_{{90}} = {stats['d10']:.1f} / {stats['d50']:.1f} / {stats['d90']:.1f}$ {u}\n"
+        f"$\\mathrm{{Span}} = {stats['span']:.3f},\\ \\mathrm{{CV}} = {stats['cv']:.3f}$"
     )
     ax1.text(
-        0.98,
-        0.55,
+        0.97,
+        0.54,
         summary_txt,
         transform=ax1.transAxes,
         ha="right",
         va="center",
         fontsize=8.5,
         color=THEME["ink"],
-        bbox={"boxstyle": "round,pad=0.45", "facecolor": "white", "alpha": 0.94, "edgecolor": THEME["divider"]},
+        bbox={"boxstyle": "round,pad=0.42", "facecolor": "white", "alpha": 0.94, "edgecolor": THEME["divider"]},
     )
     if title:
-        ax1.set_title(title, fontsize=11, color=THEME["ink"], pad=10)
-    fig.tight_layout()
-    fig.savefig(dst, bbox_inches="tight")
-    plt.close(fig)
+        ax1.set_title(title, color=THEME["ink"], pad=8)
+    return save_figure(fig, dst_path)
 
 
 def save_numbered_overlay(
@@ -281,56 +311,61 @@ def save_psd_comparison(
     unit: str,
     dst_path: str | Path,
     title: str = "",
-) -> None:
-    """Save side-by-side normalized PSD histogram and CDF comparison (GT vs Pred)."""
+) -> list[Path]:
+    """Save standalone normalized PSD histogram and CDF figures (1920x1320 @ 300 DPI)."""
     dst = Path(dst_path)
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(12.2, 4.7), dpi=150)
-    fig.patch.set_facecolor("white")
+    out_dir = dst.parent if dst.suffix else dst
+    hist_path, cdf_path = out_dir / "psd_histogram.png", out_dir / "psd_cdf.png"
+    u = fmt_unit(unit)
 
     if len(pred_vals) == 0 or len(gt_vals) == 0:
-        ax1.text(0.5, 0.5, "Insufficient particles for comparison", ha="center", va="center", color=THEME["ink"])
-        ax1.axis("off")
-        ax2.axis("off")
-        fig.savefig(dst, bbox_inches="tight")
-        plt.close(fig)
-        return
+        for p in (hist_path, cdf_path):
+            fig, ax = new_figure()
+            ax.text(0.5, 0.5, "Insufficient particles for comparison", ha="center", va="center", color=THEME["ink"])
+            ax.axis("off")
+            save_figure(fig, p)
+        return [hist_path, cdf_path]
 
+    # Figure 1: Normalized Histogram
+    fig, ax1 = new_figure()
     style_axes(ax1, grid_axis="y")
     lo = float(min(pred_vals.min(), gt_vals.min()))
     hi = float(max(pred_vals.max(), gt_vals.max()))
     bins = np.linspace(lo, hi, 32)
     w_gt = np.ones_like(gt_vals) * (100.0 / len(gt_vals))
     w_pr = np.ones_like(pred_vals) * (100.0 / len(pred_vals))
-    ax1.hist(gt_vals, bins=bins, weights=w_gt, color=THEME["gray_bar"], edgecolor=THEME["gray_edge"], linewidth=0.5, alpha=0.85, label=f"GT (N={len(gt_vals)})")
-    ax1.hist(pred_vals, bins=bins, weights=w_pr, color=THEME["orange_mid"], edgecolor="white", linewidth=0.6, alpha=0.72, label=f"Pred (N={len(pred_vals)})")
-    ax1.axvline(stats_gt["d50"], color=THEME["line_gray"], linestyle="--", linewidth=1.6, label=f"GT D50={stats_gt['d50']:.1f}")
-    ax1.axvline(stats_pred["d50"], color=THEME["orange_deep"], linestyle="-", linewidth=1.8, label=f"Pred D50={stats_pred['d50']:.1f}")
-    ax1.set_xlabel(f"Equivalent Circular Diameter ({unit})", fontsize=10, color=THEME["ink"])
-    ax1.set_ylabel("Number Frequency (%)", fontsize=10, color=THEME["ink"])
-    ax1.set_title("Normalized Histogram", fontsize=10.5, color=THEME["ink"])
-    ax1.legend(fontsize=8.5, frameon=False)
+    ax1.hist(gt_vals, bins=bins, weights=w_gt, color=THEME["gray_bar"], edgecolor=THEME["gray_edge"], linewidth=0.5, alpha=0.85, label=rf"GT ($N={len(gt_vals)}$)")
+    ax1.hist(pred_vals, bins=bins, weights=w_pr, color=THEME["orange_mid"], edgecolor="white", linewidth=0.6, alpha=0.74, label=rf"Pred ($N={len(pred_vals)}$)")
+    ax1.axvline(stats_gt["d50"], color=THEME["line_gray"], linestyle="--", linewidth=1.6, label=rf"GT $D_{{50}}={stats_gt['d50']:.1f}$ {u}")
+    ax1.axvline(stats_pred["d50"], color=THEME["orange_deep"], linestyle="-", linewidth=1.8, label=rf"Pred $D_{{50}}={stats_pred['d50']:.1f}$ {u}")
+    ax1.set_xlabel(f"Equivalent Circular Diameter ({u})", color=THEME["ink"])
+    ax1.set_ylabel("Number Frequency (%)", color=THEME["ink"])
+    ax1.set_title(f"{title} — Histogram" if title else "Normalized Particle Size Histogram", color=THEME["ink"], pad=8)
+    ax1.legend(loc="upper right", frameon=False)
+    save_figure(fig, hist_path)
 
+    # Figure 2: Cumulative Distribution (CDF)
+    fig, ax2 = new_figure()
     style_axes(ax2, grid_axis="both")
     gt_s = np.sort(gt_vals)
     pr_s = np.sort(pred_vals)
     ax2.plot(gt_s, np.arange(1, len(gt_s) + 1) / len(gt_s) * 100.0, color=THEME["line_gray"], linewidth=2.1, label="GT CDF")
     ax2.plot(pr_s, np.arange(1, len(pr_s) + 1) / len(pr_s) * 100.0, color=THEME["orange_deep"], linewidth=2.1, linestyle="--", label="Pred CDF")
-    ax2.set_xlabel(f"Equivalent Circular Diameter ({unit})", fontsize=10, color=THEME["ink"])
-    ax2.set_ylabel("Cumulative Percentage (%)", fontsize=10, color=THEME["ink"])
-    ax2.set_title("Cumulative Distribution (CDF)", fontsize=10.5, color=THEME["ink"])
+    ax2.set_xlabel(f"Equivalent Circular Diameter ({u})", color=THEME["ink"])
+    ax2.set_ylabel("Cumulative Percentage (%)", color=THEME["ink"])
+    ax2.set_title(f"{title} — CDF" if title else "Cumulative Size Distribution (CDF)", color=THEME["ink"], pad=8)
     ax2.set_ylim(0, 104)
-    ax2.legend(loc="upper left", fontsize=8.5, frameon=False)
+    ax2.legend(loc="upper left", frameon=False)
 
     def _rel(p: float, g: float) -> str:
         return f"{(p - g) / g * 100.0:+.1f}%" if g > 0 else "n/a"
 
     ks_txt = f"{ks_stat:.4f}" if ks_stat is not None else "n/a"
     info_txt = (
-        f"D10: {stats_gt['d10']:.1f} vs {stats_pred['d10']:.1f} ({_rel(stats_pred['d10'], stats_gt['d10'])})\n"
-        f"D50: {stats_gt['d50']:.1f} vs {stats_pred['d50']:.1f} ({_rel(stats_pred['d50'], stats_gt['d50'])})\n"
-        f"D90: {stats_gt['d90']:.1f} vs {stats_pred['d90']:.1f} ({_rel(stats_pred['d90'], stats_gt['d90'])})\n"
-        f"KS stat = {ks_txt}"
+        f"$D_{{10}}$: {stats_gt['d10']:.1f} vs {stats_pred['d10']:.1f} ({_rel(stats_pred['d10'], stats_gt['d10'])})\n"
+        f"$D_{{50}}$: {stats_gt['d50']:.1f} vs {stats_pred['d50']:.1f} ({_rel(stats_pred['d50'], stats_gt['d50'])})\n"
+        f"$D_{{90}}$: {stats_gt['d90']:.1f} vs {stats_pred['d90']:.1f} ({_rel(stats_pred['d90'], stats_gt['d90'])})\n"
+        f"$\\mathrm{{KS}} = {ks_txt}$"
     )
     ax2.text(
         0.97,
@@ -341,13 +376,10 @@ def save_psd_comparison(
         va="bottom",
         fontsize=8.5,
         color=THEME["ink"],
-        bbox={"boxstyle": "round,pad=0.45", "facecolor": "white", "alpha": 0.94, "edgecolor": THEME["divider"]},
+        bbox={"boxstyle": "round,pad=0.42", "facecolor": "white", "alpha": 0.94, "edgecolor": THEME["divider"]},
     )
-    if title:
-        fig.suptitle(title, fontsize=11.5, color=THEME["ink"], y=1.01)
-    fig.tight_layout()
-    fig.savefig(dst, bbox_inches="tight")
-    plt.close(fig)
+    save_figure(fig, cdf_path)
+    return [hist_path, cdf_path]
 
 
 def save_eval_overlay(
@@ -404,18 +436,20 @@ def save_ablation_chart(
     unit: str,
     dst_path: str | Path,
     title: str = "",
-) -> None:
-    """Save side-by-side ablation comparison chart in DeepSeek-inspired warm orange palette."""
+) -> list[Path]:
+    """Save standalone ablation metrics & D50/KS figures (1920x1320 @ 300 DPI)."""
     dst = Path(dst_path)
-    dst.parent.mkdir(parents=True, exist_ok=True)
+    out_dir = dst.parent if dst.suffix else dst
+    m_path, d_path = out_dir / "ablation_metrics.png", out_dir / "ablation_d50_ks.png"
     if len(df) == 0:
-        return
+        return []
 
+    u = fmt_unit(unit)
     labels = [f"{r['seg_method']}\n+ {r['sep_method']}" for _, r in df.iterrows()]
     x = np.arange(len(labels))
-    fig, (ax1, ax2) = plt.subplots(1, 2, figsize=(15.8, 5.8), dpi=150)
-    fig.patch.set_facecolor("white")
 
+    # Figure 1: Segmentation & Instance Metrics
+    fig, ax1 = new_figure()
     style_axes(ax1, grid_axis="y")
     metrics = [
         ("pixel_iou_mean", "Pixel IoU", THEME["orange_pale"], None),
@@ -450,12 +484,15 @@ def save_ablation_chart(
                 rotation=90,
             )
     ax1.set_xticks(x)
-    ax1.set_xticklabels(labels, fontsize=8.0, rotation=16, ha="right", color=THEME["ink"])
-    ax1.set_ylim(0, 1.18)
-    ax1.set_ylabel("Score", fontsize=10, color=THEME["ink"])
-    ax1.set_title("Segmentation & Instance Metrics", fontsize=10.5, color=THEME["ink"], pad=24)
-    ax1.legend(loc="lower center", bbox_to_anchor=(0.5, 1.01), fontsize=8.5, ncol=4, frameon=False)
+    ax1.set_xticklabels(labels, fontsize=7.8, rotation=16, ha="right", color=THEME["ink"])
+    ax1.set_ylim(0, 1.24)
+    ax1.set_ylabel("Score", color=THEME["ink"])
+    ax1.set_title("Segmentation & Instance Metrics" if not title else f"{title} — Metrics", color=THEME["ink"], pad=8)
+    ax1.legend(loc="upper center", ncol=4, fontsize=8.5, frameon=False)
+    save_figure(fig, m_path)
 
+    # Figure 2: Particle Size D50 & KS Consistency
+    fig, ax2 = new_figure()
     style_axes(ax2, dual_right=True, grid_axis="y")
     ax2_r = ax2.twinx()
     style_right_axes(ax2_r)
@@ -465,46 +502,42 @@ def save_ablation_chart(
     ks_vals = df["ks_statistic"].to_numpy(dtype=np.float64)
     best_f1_idx = int(np.argmax(df["inst_f1_macro"].to_numpy(dtype=np.float64)))
 
-    bars2 = ax2.bar(x, d50_vals, width=0.50, color=THEME["orange_soft"], edgecolor="white", linewidth=0.8, label=f"Pred D50 ({unit})")
+    bars2 = ax2.bar(x, d50_vals, width=0.50, color=THEME["orange_soft"], edgecolor="white", linewidth=0.8, label=rf"Pred $D_{{50}}$ ({u})")
     bars2[best_f1_idx].set_facecolor(THEME["orange_deep"])
     bars2[best_f1_idx].set_hatch("////")
     bars2[best_f1_idx].set_edgecolor("white")
     for idx, b in enumerate(bars2):
         h = b.get_height()
         is_best = idx == best_f1_idx
-        bbox = {"boxstyle": "round,pad=0.22", "facecolor": THEME["orange_deep"], "edgecolor": "none", "alpha": 0.95} if is_best else None
+        bbox = {"boxstyle": "round,pad=0.20", "facecolor": THEME["orange_deep"], "edgecolor": "none", "alpha": 0.95} if is_best else None
         ax2.text(
             b.get_x() + b.get_width() / 2,
             min(h * 0.25, 72.0),
             f"{h:.1f}",
             ha="center",
             va="center",
-            fontsize=8.2,
+            fontsize=8.0,
             color="white" if is_best else THEME["ink"],
             fontweight="bold",
             bbox=bbox,
             zorder=7,
         )
 
-    ax2.axhline(gt_d50, color=THEME["ink_muted"], linestyle=":", linewidth=1.4, label=f"GT D50 ({gt_d50:.1f} {unit})")
+    ax2.axhline(gt_d50, color=THEME["ink_muted"], linestyle=":", linewidth=1.4, label=rf"GT $D_{{50}}$ ({gt_d50:.1f} {u})")
     ax2.set_xticks(x)
-    ax2.set_xticklabels(labels, fontsize=8.0, rotation=16, ha="right", color=THEME["ink"])
-    ax2.set_ylim(0, max(float(d50_vals.max()), gt_d50) * 1.24)
-    ax2.set_ylabel(f"D50 ({unit})", fontsize=10, color=THEME["ink"])
+    ax2.set_xticklabels(labels, fontsize=7.8, rotation=16, ha="right", color=THEME["ink"])
+    ax2.set_ylim(0, max(float(d50_vals.max()), gt_d50) * 1.32)
+    ax2.set_ylabel(rf"$D_{{50}}$ ({u})", color=THEME["ink"])
 
     plot_accent_line(ax2_r, x, ks_vals, label="KS Statistic", color=THEME["line_gray"], marker="D")
     for xi, kv in zip(x, ks_vals):
-        annotate_pill(ax2_r, xi, kv, f"{kv:.2f}", xytext=(0, 12), fontsize=7.6)
-    ax2_r.set_ylabel("KS Statistic (lower is better)", fontsize=10, color=THEME["ink"])
-    ax2_r.set_ylim(0, max(0.65, float(ks_vals.max()) * 1.26))
-    ax2.set_title("Particle Size D50 & KS Consistency", fontsize=10.5, color=THEME["ink"], pad=24)
+        annotate_pill(ax2_r, xi, kv, f"{kv:.2f}", xytext=(0, 11), fontsize=7.6)
+    ax2_r.set_ylabel("KS Statistic (lower is better)", color=THEME["ink"])
+    ax2_r.set_ylim(0, max(0.65, float(ks_vals.max()) * 1.38))
+    ax2.set_title(r"$D_{50}$ & KS Consistency" if not title else rf"{title} — $D_{{50}}$ & KS", color=THEME["ink"], pad=8)
 
     h1, l1 = ax2.get_legend_handles_labels()
     h2, l2 = ax2_r.get_legend_handles_labels()
-    ax2.legend(h1 + h2, l1 + l2, loc="lower center", bbox_to_anchor=(0.5, 1.01), fontsize=8.5, ncol=3, frameon=False)
-
-    if title:
-        fig.suptitle(title, fontsize=12, color=THEME["ink"], y=1.03)
-    fig.tight_layout()
-    fig.savefig(dst, bbox_inches="tight")
-    plt.close(fig)
+    ax2.legend(h1 + h2, l1 + l2, loc="upper left", ncol=2, fontsize=8.4, frameon=False)
+    save_figure(fig, d_path)
+    return [m_path, d_path]
